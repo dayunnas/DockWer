@@ -320,7 +320,11 @@ export function registerCoreRoutes(router, ctx) {
   }
 
   // ============================== Dashboard misc ==============================
-  router.get('/system/stats', wrap((req, res) => res.json(store.systemStats())));
+  router.get('/system/stats', wrap((req, res) => {
+    const stats = store.systemStats();
+    if (ctx.runtime) return res.json({ data: stats, message: '获取系统统计信息成功', success: true });
+    res.json(stats);
+  }));
   router.get('/ip', wrap(async (req, res) => {
     const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
     const clientIp = forwarded || req.headers['x-real-ip'] || req.socket.remoteAddress?.replace(/^::ffff:/, '') || '127.0.0.1';
