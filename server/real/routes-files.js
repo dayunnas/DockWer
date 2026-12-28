@@ -3,6 +3,7 @@ import path from 'node:path';
 import AdmZip from 'adm-zip';
 import mime from 'mime-types';
 import { wrap, ok, fail } from '../http.js';
+import { uniqueName } from '../utils.js';
 
 function extOf(name = '') { return path.extname(name).slice(1).toLowerCase(); }
 function truthy(v) { return ['true', '1', 'yes', 'on'].includes(String(v).toLowerCase()); }
@@ -249,15 +250,21 @@ export function registerRealFileRoutes(router, ctx) {
   router.post('/finder/paste', wrap((req, res) => {
     const src = resolvePath(req.body?.source_path);
     let target = resolvePath(req.body?.target_path);
+    const op = String(req.body?.operation || 'copy').toLowerCase();
     if (!fs.existsSync(src)) return fail(res, 404, '源路径不存在');
     if (fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, path.basename(src));
     else if (String(req.body?.target_path || '').endsWith('/') || String(req.body?.target_path || '').endsWith('\\')) {
       fs.mkdirSync(target, { recursive: true });
       target = path.join(target, path.basename(src));
     }
-    if (target === src) return fail(res, 400, '源路径和目标路径相同');
+    if (target === src) {
+      if (op === 'cut' || op === 'move') return fail(res, 400, '源路径和目标路径相同');
+      // Copying into the same directory behaves like a file manager: pick a
+      // non-conflicting sibling name instead of overwriting the source.
+      const dir = path.dirname(target);
+      target = path.join(dir, uniqueName(fs.readdirSync(dir), path.basename(src)));
+    }
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    const op = String(req.body?.operation || 'copy').toLowerCase();
     if (op === 'cut' || op === 'move') {
       try { fs.renameSync(src, target); }
       catch (e) {

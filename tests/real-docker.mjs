@@ -391,9 +391,11 @@ await step('File manager real filesystem upload/read/write/rename/download/zip/c
   const dlb = await request('/finder/download-batch', { method: 'POST', body: { paths: [`${dir}/renamed.txt`] }, raw: true, expect: 200 });
   assert.equal(dlb.buf.subarray(0, 2).toString(), 'PK');
   await request('/finder/paste', { method: 'POST', body: { source_path: `${dir}/renamed.txt`, target_path: dir, operation: 'copy' }, expect: 200 });
+  list = await request(`/finder/listfile?path=${encodeURIComponent(dir)}`, { expect: 200 });
+  assert.equal(list.body.length, 2, 'copy in same directory creates a sibling copy');
   await request(`/finder/delete?path=${encodeURIComponent(dir + '/renamed.txt')}`, { expect: 200 });
   list = await request(`/finder/listfile?path=${encodeURIComponent(dir)}`, { expect: 200 });
-  assert.deepEqual(list.body.map((e) => e.name), ['renamed.txt']);
+  assert.equal(list.body.length, 1);
   await request(`/finder/delete?path=${encodeURIComponent(dir)}`, { expect: 200 });
 });
 
