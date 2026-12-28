@@ -33,7 +33,7 @@ DOCKWER_RUNTIME=real DOCKWER_STACK_DIR=/tmp/dockwer-stacks npm start
 DOCKWER_URL=http://127.0.0.1:9028 node tests/real-docker.mjs
 ```
 
-`tests/real-docker.mjs` 覆盖 14 组真实操作：
+`tests/real-docker.mjs` 覆盖 15 组真实操作（设置 `DOCKWER_NODE_URL` 与 `DOCKWER_NODE_TOKEN` 时包含完整远程 Agent 节点验证）：
 
 - 登录与真实系统统计
 - Docker Run 创建真实容器、任务查询、SSE、容器 stats、to-compose
@@ -49,6 +49,7 @@ DOCKWER_URL=http://127.0.0.1:9028 node tests/real-docker.mjs
 - 卷创建 / 列表 / 详情 / 删除 / prune
 - 文件管理真实上传 / 读取 / 写入 / 重命名 / 下载 / 批量 ZIP / 复制 / 删除
 - 分组、元数据、自定义卡片、置顶、设置与系统备份
+- Agent 完整远程节点：Token 认证、列表在线状态、HTTP API 代理、系统统计 / 容器列表 / 设置代理、WebSocket 终端代理
 
 GitHub Actions `ci.yml` 的 `docker-integration` job 会构建 Docker 镜像，挂载真实 Docker socket 启动 DockWer，然后执行上述全部测试。
 
