@@ -1,0 +1,20 @@
+services:
+  dockwer:
+    build: .
+    image: ghcr.io/dayunnas/dockwer:latest
+    container_name: dockwer
+    restart: unless-stopped
+    ports:
+      - "9028:9028"
+    environment:
+      - TZ=Asia/Shanghai
+      - DOCKWER_PORT=9028
+      - DOCKWER_DATA_DIR=/app/data
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9028/api/v1/system/theme >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024">
+  <defs>
+    <linearGradient id="badgeBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#062033"/><stop offset=".55" stop-color="#0B4A5C"/><stop offset="1" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="wGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A7F3D0"/><stop offset="1" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="wordGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5EEAD4"/><stop offset="1" stop-color="#60A5FA"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(0 0) scale(1)">
+    <rect x="0" y="0" width="256" height="256" rx="64" fill="url(#badgeBg)"/>
+    <rect x="5" y="5" width="246" height="246" rx="59" fill="none" stroke="#FFFFFF" stroke-opacity=".16" stroke-width="2"/>
+    <circle cx="128" cy="128" r="102" fill="none" stroke="#99F6E4" stroke-opacity=".10" stroke-width="2" stroke-dasharray="4 10"/>
+    <path d="M43 84 C 82 66, 101 102, 128 86 S 176 66, 213 84" fill="none" stroke="#67E8F9" stroke-opacity=".15" stroke-width="3" stroke-linecap="round"/>
+    <path d="M58 88 L 94 180 L 128 124 L 162 180 L 198 88" fill="none" stroke="url(#wGrad)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="128" cy="124" r="10" fill="#FBBF24" stroke="#082F49" stroke-width="5"/>
+    <path d="M128 20 L143 44 L128 68 L113 44 Z" fill="#FBBF24"/>
+    <path d="M128 32 L135 44 L128 56 L121 44 Z" fill="#FEF3C7"/>
+    <path d="M55 211 C 78 199, 101 223, 128 211 S 178 199, 201 211" fill="none" stroke="#FBBF24" stroke-width="7" stroke-linecap="round"/>
+    <path d="M74 229 C 92 221, 108 237, 128 229 S 164 221, 182 229" fill="none" stroke="#5EEAD4" stroke-opacity=".7" stroke-width="4.5" stroke-linecap="round"/>
+  </g></svg>

@@ -1,0 +1,67 @@
+import crypto from 'node:crypto';
+import { sha256 } from './utils.js';
+
+const secretFile = (store) => store.state.jwt_secret;
+
+export function ensureSecret(store) {
+  if (!store.state.jwt_secret) {
+    store.state.jwt_secret = crypto.randomBytes(48).toString('hex');
+    store.save();
+  }
+  return store.state.jwt_secret;
+}
+
+const b64u = (input) => Buffer.from(input).toString('base64url');
+
+export function signToken(store, user) {
+  const secret = ensureSecret(store);
+  const header = b64u(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const now = Math.floor(Date.now() / 1000);
+  const payload = b64u(JSON.stringify({ sub: user.username, username: user.username, level: user.level, iat: now, exp: now + 7 * 86400 }));
+  const sig = crypto.createHmac('sha256', secret).update(`${header}.${payload}`).digest('base64url');
+  return `${header}.${payload}.${sig}`;
+}
+
+export function verifyToken(store, token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const secret = ensureSecret(store);
+  const expected = crypto.createHmac('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest('base64url');
+  const a = Buffer.from(parts[2]);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export function tokenFromRequest(req) {
+  const header = req.headers?.authorization || '';
+  if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim();
+  if (req.query?.token) return String(req.query.token);
+  if (req.query?.access_token) return String(req.query.access_token);
+  return null;
+}
+
+export function authenticate(store) {
+  return (req, res, next) => {
+    const token = tokenFromRequest(req);
+    const payload = verifyToken(store, token);
+    if (!payload) return res.status(401).json({ detail: 'Not authenticated', success: false, message: '未登录或登录已过期' });
+    req.user = payload;
+    next();
+  };
+}
+
+export function checkPassword(store, password) {
+  return sha256(password) === store.state.auth.password_hash;
+}
+
+export function setPassword(store, password) {
+  store.state.auth.password_hash = sha256(password);
+}

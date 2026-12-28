@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DockWer 官方社区 · 全能 NAS 管理工具</title>
+  <meta name="description" content="DockWer 不只是一个 Docker 管理平台，而是一套现代化、智能化、可视化的容器管理解决方案。导航页、容器、Compose、Agent、文件与 Bot 一站管理。">
+  <link rel="icon" type="image/png" href="/site/assets/favicon.png">
+  <link rel="stylesheet" href="/site/site.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap nav">
+      <a class="brand" href="/home" aria-label="DockWer 首页"><img src="/site/assets/logo-dark.png" alt="DockWer"></a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#features">核心功能</a>
+        <a href="#tour">界面预览</a>
+        <a href="#voices">用户评价</a>
+        <a href="/docs">Wiki 文档</a>
+        <a href="#deploy">部署指南</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="/docs">阅读文档</a>
+        <a class="btn btn-primary btn-sm" href="/">进入控制台 <span aria-hidden="true">→</span></a>
+        <button class="nav-toggle" aria-label="切换导航" aria-expanded="false">☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="top">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-copy reveal visible">
+            <span class="eyebrow"><span class="dot"></span> DockWer 1.0 · 全能 NAS 管理工具</span>
+            <h1>Dock<span class="grad-text">Wer</span></h1>
+            <h2>全能 NAS 管理工具<br><span>让 NAS 管理更简单</span></h2>
+            <p class="lead">DockWer 不只是一个 Docker 管理平台，而是一套现代化、智能化、可视化的容器管理解决方案。它让运维更优雅、管理更清晰、系统更具生命力。</p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="/">立即开始 <span aria-hidden="true">→</span></a>
+              <a class="btn btn-ghost" href="#deploy">部署指南 <span aria-hidden="true">↓</span></a>
+            </div>
+            <div class="hero-points">
+              <span><i>✦</i> 六大核心模块</span>
+              <span><i>✦</i> 全新灯塔 W 标识</span>
+              <span><i>✦</i> 开箱即用的演示数据</span>
+              <span><i>✦</i> 响应式桌面与移动端</span>
+            </div>
+          </div>
+          <div class="hero-visual reveal visible delay-1">
+            <div class="hero-glow"></div>
+            <div class="browser-frame">
+              <div class="browser-bar"><span class="dots"><b></b><b></b><b></b></span><span class="browser-url">localhost:9028/#/dashboard</span></div>
+              <img src="/site/assets/shots/dashboard.png" alt="DockWer 可视化导航页" width="1600" height="1000">
+            </div>
+            <div class="floating-chip chip-1"><span class="chip-ico">◈</span><span><strong>12 个容器运行中</strong><small>实时状态 · CPU 与内存同步</small></span></div>
+            <div class="floating-chip chip-2"><span class="chip-ico">W</span><span><strong>DockWer 控制台</strong><small>localhost:9028</small></span></div>
+          </div>
+        </div>
+        <div class="stat-strip">
+          <div class="stat-box reveal"><b>6</b><span>大核心管理模块</span></div>
+          <div class="stat-box reveal delay-1"><b>15</b><span>内置演示容器</span></div>
+          <div class="stat-box reveal delay-2"><b>6</b><span>Compose 编排项目</span></div>
+          <div class="stat-box reveal delay-3"><b>3</b><span>Agent 节点样例</span></div>
+          <div class="stat-box reveal"><b>100%</b><span>与 DockTer API 兼容</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <div class="section-kicker">All-in-one Control Plane</div>
+          <h2>一个 DockWer，<span class="grad-text">管好整台 NAS</span></h2>
+          <p>从导航首页到远程节点，从 Compose 编排到文件浏览，把日常运维最常用的能力收进同一个清爽的控制台。</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card reveal">
+            <div class="feature-ico"><img src="/api/v1/icons/local/dockwer.svg" alt="导航页"></div>
+            <h3>导航页 <small>可视化中枢工作台</small></h3>
+            <p>高度自由、深度可定制的导航首页，支持自定义卡片与容器卡片，实时同步运行状态，PC 与移动端可分别配置背景图。</p>
+            <span class="feature-more">探索导航页 →</span>
+          </article>
+          <article class="feature-card reveal delay-1">
+            <div class="feature-ico"><img src="/api/v1/icons/local/nginx.svg" alt="容器管理"></div>
+            <h3>容器管理 <small>极致交互体验</small></h3>
+            <p>列表模式与卡片模式双视图，支持批量操作，容器状态实时呈现，运行状况一目了然，一键自动匹配容器图标。</p>
+            <span class="feature-more">探索容器管理 →</span>
+          </article>
+          <article class="feature-card reveal delay-2">
+            <div class="feature-ico"><img src="/api/v1/icons/local/compose.svg" alt="Compose 管理"></div>
+            <h3>Compose 管理 <small>多项目协同编排</small></h3>
+            <p>图形化、结构化的应用编排中心，统一管理多个 Compose 目录，一键启动、构建、更新及批量操作。</p>
+            <span class="feature-more">探索 Compose →</span>
+          </article>
+          <article class="feature-card reveal">
+            <div class="feature-ico"><img src="/api/v1/icons/local/portainer.svg" alt="Agent 管理"></div>
+            <h3>Agent 管理 <small>分布式节点控制</small></h3>
+            <p>远程节点接入，跨地域、多服务器统一管控，实时呈现 CPU / 内存 / 网络 / 磁盘数据，内置远程终端无需切 SSH。</p>
+            <span class="feature-more">探索 Agent →</span>
+          </article>
+          <article class="feature-card reveal delay-1">
+            <div class="feature-ico"><img src="/api/v1/icons/local/nas.svg" alt="文件管理"></div>
+            <h3>文件管理 <small>接近 PC 级体验</small></h3>
+            <p>专业级 Web 文件管理器，多标签页并行操作，文本文件点击即可编辑，图片点击即可预览，支持多选、上传与下载。</p>
+            <span class="feature-more">探索文件管理 →</span>
+          </article>
+          <article class="feature-card reveal delay-2">
+            <div class="feature-ico"><img src="/api/v1/icons/local/router.svg" alt="Bot 交互"></div>
+            <h3>Bot 交互 <small>智能助手系统</small></h3>
+            <p>通过 Bot 指令控制容器启停、重启与日常维护，自动检测镜像更新并推送通知，随时随地掌握节点状态。</p>
+            <span class="feature-more">探索通知设置 →</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div id="tour">
+      <section class="shot-section">
+        <div class="wrap shot-grid">
+          <div class="shot-copy reveal">
+            <div class="tag">01 · Dashboard</div>
+            <h2>导航页 · 可视化中枢工作台</h2>
+            <p class="sub">高度自由化的导航设计，把最常用的服务放在最顺手的位置。</p>
+            <ul class="check-list">
+              <li>支持自定义卡片与容器卡片</li>
+              <li>容器卡片可实时同步运行状态</li>
+              <li>支持 PC 与移动端分别配置背景图</li>
+              <li>美观、动态、信息聚焦</li>
+            </ul>
+            <div class="mini-note">侧边栏与标签页双导航模式，右键即可新增卡片、切换分组、呼出设置抽屉。</div>
+          </div>
+          <div class="shot-visual reveal delay-1">
+            <div class="browser-frame"><div class="browser-bar"><span class="dots"><b></b><b></b><b></b></span><span class="browser-url">localhost:9028/#/dashboard</span></div><img src="/site/assets/shots/dashboard.png" alt="DockWer 导航页界面"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="shot-section">
+        <div class="wrap shot-grid reverse">
+          <div class="shot-copy reveal">
+            <div class="tag">02 · Containers</div>
+            <h2>容器管理 · 极致交互体验</h2>
+            <p class="sub">专业运维视角的容器管理，日常启停、更新、日志与终端都在一个详情弹窗里完成。</p>
+            <ul class="check-list">
+              <li>列表模式 &amp; 卡片模式双视图，支持批量操作</li>
+              <li>容器状态实时呈现，运行状况一目了然</li>
+              <li>每一处操作都清晰直观、逻辑顺滑</li>
+              <li>✨ 一键自动匹配容器图标</li>
+            </ul>
+            <div class="mini-note">信息概览、实时监控、日志流、交互终端、Compose 转换等 7 大详情标签页。</div>
+          </div>
+          <div class="shot-visual reveal delay-1">
+            <div class="browser-frame"><div class="browser-bar"><span class="dots"><b></b><b></b><b></b></span><span class="browser-url">localhost:9028/#/containers</span></div><img src="/site/assets/shots/containers.png" alt="DockWer 容器管理界面"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="shot-section">
+        <div class="wrap shot-grid">
+          <div class="shot-copy reveal">
+            <div class="tag">03 · Compose</div>
+            <h2>Compose 管理 · 多项目协同编排</h2>
+            <p class="sub">图形化应用编排中心，让复杂的多容器项目也能优雅地一键掌控。</p>
+            <ul class="check-list">
+              <li>统一管理多个 Compose 目录</li>
+              <li>与容器管理一致的极简交互模式</li>
+              <li>一键启动、一键构建、一键更新</li>
+              <li>批量操作与一键备份，让应用管理进入真正的工程化时代</li>
+            </ul>
+            <div class="mini-note">内置 YAML 编辑器、环境变量编辑、公共变量注入与硬编码值智能替换预览。</div>
+          </div>
+          <div class="shot-visual reveal delay-1">
+            <div class="browser-frame"><div class="browser-bar"><span class="dots"><b></b><b></b><b></b></span><span class="browser-url">localhost:9028/#/compose</span></div><img src="/site/assets/shots/compose.png" alt="DockWer Compose 管理界面"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="shot-section">
+        <div class="wrap shot-grid reverse">
+          <div class="shot-copy reveal">
+            <div class="tag">04 · Agents</div>
+            <h2>Agent 管理 · 分布式节点控制</h2>
+            <p class="sub">把分散在各处的服务器与 NAS 纳入同一个 DockWer 体系。</p>
+            <ul class="check-list">
+              <li>远程节点接入，实时呈现 CPU / 内存 / 网络 / 磁盘数据</li>
+              <li>支持对远程 Docker 环境进行统一运维与监控，体验与本机一致</li>
+              <li>内置远程终端，无需再切换 SSH 工具即可完成系统级操作</li>
+              <li>套餐、流量与到期信息集中管理，节点状态一眼可见</li>
+            </ul>
+            <div class="mini-note">节点卡片支持在线测试、一键更新容器列表、流量趋势与终端直达。</div>
+          </div>
+          <div class="shot-visual reveal delay-1">
+            <div class="browser-frame"><div class="browser-bar"><span class="dots"><b></b><b></b><b></b></span><span class="browser-url">localhost:9028/#/agents</span></div><img src="/site/assets/shots/agents.png" alt="DockWer Agent 管理界面"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="shot-section">
+        <div class="wrap shot-grid">
+          <div class="shot-copy reveal">
+            <div class="tag">05 · Files</div>
+            <h2>文件管理 · 接近 PC 级体验</h2>
+            <p class="sub">专业级 Web 文件管理器，把 NAS 上的文件操作搬到浏览器里。</p>
+            <ul class="check-list">
+              <li>多标签页并行操作，收藏常用目录</li>
+              <li>文本文件点击即可编辑，图片点击即可预览</li>
+              <li>支持多选、上传 / 下载、复制、移动、重命名</li>
+              <li>整文件夹自动打包上传，接近桌面系统级别的文件管理体验</li>
+            </ul>
+            <div class="mini-note">上传、下载、预览与编辑全部走受保护的本地文件沙箱，路径越界会被直接拦截。</div>
+          </div>
+          <div class="shot-visual reveal delay-1">
+            <div class="browser-frame"><div class="browser-bar"><span class="dots"><b></b><b></b><b></b></span><span class="browser-url">localhost:9028/#/file-manager</span></div><img src="/site/assets/shots/file-manager.png" alt="DockWer 文件管理界面"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="shot-section">
+        <div class="wrap shot-grid reverse">
+          <div class="shot-copy reveal">
+            <div class="tag">06 · Bot</div>
+            <h2>Bot 交互 · 智能助手系统</h2>
+            <p class="sub">让运维不受地点限制，拿起手机也能管理家里的容器。</p>
+            <ul class="check-list">
+              <li>支持通过 Bot 指令控制容器启停、重启与日常维护</li>
+              <li>自动检测镜像更新并推送通知</li>
+              <li>Telegram 与企业微信通知工具开箱即配置</li>
+              <li>📱 拿起手机 · 💬 发送命令 · 🚀 系统自动执行</li>
+            </ul>
+            <div class="mini-note">通知开关、事件订阅、Agent 离线宽限与容器动作提醒可分别配置。</div>
+          </div>
+          <div class="shot-visual reveal delay-1">
+            <div class="browser-frame"><div class="browser-bar"><span class="dots"><b></b><b></b><b></b></span><span class="browser-url">localhost:9028/#/notification</span></div><img src="/site/assets/shots/notification.png" alt="DockWer 通知设置界面"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section id="voices">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <div class="section-kicker">Real Voices</div>
+          <h2>用户真实评价</h2>
+          <p>来自运维工程师、DevOps、系统架构师与 NAS 爱好者的真实反馈。</p>
+        </div>
+        <div class="quote-grid">
+          <article class="quote-card reveal"><p>DockWer 的导航页设计太赞了！可以自定义容器卡片，实时查看运行状态，完全就是我想要的可视化工作台。</p><div class="quote-person"><span class="quote-avatar">李</span><span><b>运维工程师 老李</b><span>基础设施运维</span></span></div></article>
+          <article class="quote-card reveal delay-1"><p>容器管理功能非常强大，列表和卡片双视图，批量操作很方便，一键匹配图标让界面美观又专业。</p><div class="quote-person"><span class="quote-avatar">王</span><span><b>DevOps 老王</b><span>持续交付实践者</span></span></div></article>
+          <article class="quote-card reveal delay-2"><p>Agent 管理功能解决了我多服务器管理的痛点，一个界面就能管理所有服务器的 Docker 环境，内置终端更是神器！</p><div class="quote-person"><span class="quote-avatar">张</span><span><b>系统架构师 老张</b><span>多云与混合架构</span></span></div></article>
+          <article class="quote-card reveal delay-3"><p>Compose 管理让我的多项目部署变得超级简单，图形化操作，一键启动、构建、更新，效率提升了好几倍。</p><div class="quote-person"><span class="quote-avatar">陈</span><span><b>全栈开发者 老陈</b><span>独立产品开发</span></span></div></article>
+          <article class="quote-card reveal"><p>文件管理器做得太好了，多标签页操作，点击就能编辑和预览，完全就是桌面级的体验。</p><div class="quote-person"><span class="quote-avatar">刘</span><span><b>前端工程师 小刘</b><span>Web 体验设计</span></span></div></article>
+          <article class="quote-card reveal delay-1"><p>Bot 交互系统让我可以随时随地用手机管理容器，出门在外也能轻松运维，真正做到了移动办公。</p><div class="quote-person"><span class="quote-avatar">赵</span><span><b>技术经理 老赵</b><span>研发团队管理</span></span></div></article>
+          <article class="quote-card reveal delay-2"><p>DockWer 把复杂的 Docker 管理变得如此简单优雅，界面美观、操作流畅、功能强大，强烈推荐！</p><div class="quote-person"><span class="quote-avatar">明</span><span><b>独立开发者 小明</b><span>个人项目与自托管</span></span></div></article>
+          <article class="quote-card reveal delay-3"><p>作为一个 NAS 玩家，DockWer 完全满足了我对容器管理工具的所有期待，特别是远程管理功能，太实用了！</p><div class="quote-person"><span class="quote-avatar">杨</span><span><b>NAS 爱好者 老杨</b><span>家庭数据中心</span></span></div></article>
+        </div>
+      </div>
+    </section>
+
+    <section id="deploy">
+      <div class="wrap">
+        <div class="cta-panel reveal">
+          <img class="watermark" src="/site/assets/icon-mark.png" alt="">
+          <div class="cta-grid">
+            <div>
+              <div class="section-kicker">Get Started</div>
+              <h2>开始使用 <span class="grad-text">DockWer</span></h2>
+              <p>只需简单几步配置，即可享受全能 NAS 管理体验。已有 Docker 环境时可直接使用 Compose 部署，也可以先在本机体验内置的演示运行时。</p>
+              <div class="hero-actions" style="margin-bottom:0">
+                <a class="btn btn-primary" href="/">立即进入控制台 <span aria-hidden="true">→</span></a>
+                <a class="btn btn-ghost" href="/docs">阅读完整文档</a>
+              </div>
+            </div>
+            <div class="steps">
+              <div class="step-item"><span class="step-num">1</span><span><b>准备运行环境</b><span>在 DockWer 目录执行 <code>npm install</code>，然后 <code>npm start</code>；默认监听 9028 端口。</span></span></div>
+              <div class="step-item"><span class="step-num">2</span><span><b>登录控制台</b><span>打开 <code>http://localhost:9028</code>，使用默认账号 <code>admin</code> / <code>password</code> 登录，并尽快在设置中修改密码。</span></span></div>
+              <div class="step-item"><span class="step-num">3</span><span><b>开始管理</b><span>在导航页配置卡片与分组，在容器 / Compose / Agent 页面管理资源，或前往「设置 → 通知」接入 Bot。</span></span></div>
+              <div class="code-line"><code>npm install &amp;&amp; npm start</code><button type="button" data-copy="npm install && npm start">复制</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-row">
+        <div class="footer-brand">
+          <img src="/site/assets/logo-dark.png" alt="DockWer">
+          <p>本软件仅用于合法用途，用户不得利用本软件从事违法违规行为，因用户违法使用所产生的一切后果均由用户自行承担。DockWer 是基于公开文档与客户端资源进行功能等价重实现的独立品牌。</p>
+        </div>
+        <div class="footer-links">
+          <a href="/">控制台</a><a href="/docs">Wiki 文档</a><a href="#features">核心功能</a><a href="#voices">用户评价</a><a href="#deploy">部署指南</a>
+        </div>
+      </div>
+      <div class="footer-bottom"><span>Copyright © 2026 DockWer Project. All rights reserved.</span><span>DockWer · 让 NAS 管理更简单</span></div>
+    </div>
+  </footer>
+  <script src="/site/site.js"></script>
+</body>
+</html>

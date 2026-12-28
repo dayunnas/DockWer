@@ -1,0 +1,8 @@
+node_modules
+data
+research
+research-tools
+screens
+tests
+*.log
+.git

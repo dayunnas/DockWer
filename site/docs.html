@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DockWer Wiki · 使用文档</title>
+  <link rel="icon" type="image/png" href="/site/assets/favicon.png">
+  <link rel="stylesheet" href="/site/site.css">
+  <link rel="stylesheet" href="/site/docs.css">
+</head>
+<body class="docs-body">
+  <header class="site-header docs-header">
+    <div class="wrap nav">
+      <a class="brand" href="/home" aria-label="DockWer 首页"><img src="/site/assets/logo-dark.png" alt="DockWer"></a>
+      <div class="docs-top-links">
+        <a href="/home">官网首页</a>
+        <a href="/home#features">核心功能</a>
+        <a class="btn btn-primary btn-sm" href="/">进入控制台 <span aria-hidden="true">→</span></a>
+        <button class="nav-toggle docs-toggle" aria-label="打开文档目录">☰</button>
+      </div>
+    </div>
+  </header>
+  <div class="docs-shell wrap">
+    <aside class="docs-sidebar" aria-label="文档目录">
+      <div class="docs-side-title">Wiki 文档</div>
+      <p class="docs-side-desc">DockWer 容器管理平台完整使用指南</p>
+      <label class="docs-search"><span>⌕</span><input id="doc-search" type="search" placeholder="搜索文档标题或内容…" autocomplete="off"></label>
+      <nav class="docs-nav" id="docs-nav">
+        <a class="doc-link active" href="#doc-0-index" data-target="doc-0-index"><span class="doc-index">00</span><span>DockWer 使用文档</span></a>
+<a class="doc-link" href="#doc-1-deploy" data-target="doc-1-deploy"><span class="doc-index">01</span><span>DockWer 部署指南</span></a>
+<a class="doc-link" href="#doc-2-dashboard" data-target="doc-2-dashboard"><span class="doc-index">02</span><span>导航页 使用教程</span></a>
+<a class="doc-link" href="#doc-3-containers" data-target="doc-3-containers"><span class="doc-index">03</span><span>容器管理使用教程</span></a>
+<a class="doc-link" href="#doc-4-compose" data-target="doc-4-compose"><span class="doc-index">04</span><span>Compose 使用教程</span></a>
+<a class="doc-link" href="#doc-5-agents" data-target="doc-5-agents"><span class="doc-index">05</span><span>Agent 使用教程</span></a>
+<a class="doc-link" href="#doc-6-icons" data-target="doc-6-icons"><span class="doc-index">06</span><span>图标管理使用教程</span></a>
+<a class="doc-link" href="#doc-7-frp-lucky" data-target="doc-7-frp-lucky"><span class="doc-index">07</span><span>frp + Lucky 透传 IP 教程</span></a>
+      </nav>
+      <div class="docs-side-foot">
+        <span class="side-dot"></span> DockWer 1.0 · 与 DockTer 客户端协议兼容
+      </div>
+    </aside>
+    <main class="docs-main" id="docs-main">
+      <div class="docs-hero">
+        <div class="section-kicker">Documentation</div>
+        <h1>DockWer 使用文档</h1>
+        <p>从首次部署到容器、Compose、Agent、文件与图标管理，再到 frp + Lucky 真实 IP 透传，这里是 DockWer 的完整手册。</p>
+        <div class="docs-hero-meta"><span>最后更新：2026-12-28</span><span>适用于 DockWer 1.0</span><span>共 8 篇</span></div>
+      </div>
+      <div id="doc-content"><article class="doc-section" id="doc-0-index"><h1>DockWer 使用文档</h1>
+<p>欢迎使用 DockWer 容器管理平台！本文档集合包含了 DockWer 的完整使用指南，帮助您快速上手并充分利用各项功能。</p>
+<h2>📚 文档导航</h2>
+<h3>1. <a href="#doc-1-deploy">DockWer 部署指南</a></h3>
+<p>了解如何部署 DockWer 服务，包括 Node.js 直接运行、Docker Compose、环境变量、数据目录、备份与常见问题。</p>
+<h3>2. <a href="#doc-2-dashboard">导航页 使用教程</a></h3>
+<p>导航页是 DockWer 的主页，提供了容器卡片的快速访问、系统统计、个性化设置等功能。本教程详细介绍导航页的各项功能。</p>
+<p><strong>主要内容：</strong></p>
+<ul>
+<li>容器卡片管理、分组管理、搜索功能</li>
+<li>导航模式设置、右键菜单、网络模式切换</li>
+<li>容器状态显示、卡片样式、页面设置、背景设置</li>
+<li>统计卡片和标语视图</li>
+</ul>
+<h3>3. <a href="#doc-3-containers">容器管理使用教程</a></h3>
+<p>容器管理页面是 DockWer 的核心功能之一，提供完整的 Docker 容器管理能力，包括查看、操作、监控与配置。</p>
+<p><strong>主要内容：</strong></p>
+<ul>
+<li>列表视图与卡片视图、启动/停止/重启/更新/删除</li>
+<li>信息概览、信息监控、日志、终端、自定义、设置、Compose 标签页</li>
+<li>批量操作、搜索筛选、排序、置顶、Docker Run、任务进度、缩放</li>
+</ul>
+<h3>4. <a href="#doc-4-compose">Compose 使用教程</a></h3>
+<p>Compose 管理页面提供 Docker Compose 项目的完整管理功能，包括创建、编辑、启动、停止、监控等操作。</p>
+<p><strong>主要内容：</strong></p>
+<ul>
+<li>项目列表、创建项目、YAML 与环境变量编辑</li>
+<li>启动、停止、重启、构建、更新、删除与批量操作</li>
+<li>置顶排序、公共环境变量、一键替换环境变量、一键备份</li>
+</ul>
+<h3>5. <a href="#doc-5-agents">Agent 使用教程</a></h3>
+<p>Agent 管理页面用于管理远程 Docker 节点，支持添加、配置、监控多个 Agent，实现统一的容器管理。</p>
+<p><strong>主要内容：</strong></p>
+<ul>
+<li>Agent 列表与卡片、创建、配置、测试连接</li>
+<li>套餐信息与流量统计、更新、终端、删除、批量操作</li>
+<li>Agent 切换与排序</li>
+</ul>
+<h3>6. <a href="#doc-6-icons">图标管理使用教程</a></h3>
+<p>图标管理页面用于管理系统使用的图标文件，支持上传、删除、匹配图标等功能。</p>
+<p><strong>主要内容：</strong></p>
+<ul>
+<li>图标列表、文件上传、从 URL 下载</li>
+<li>一键匹配容器、Compose 与自定义卡片图标</li>
+<li>类型筛选、排序、预览与批量删除</li>
+</ul>
+<h3>7. <a href="#doc-7-frp-lucky">frp + Lucky 透传 IP 教程</a></h3>
+<p>在 VPS 上部署 frps、本地部署 frpc + Lucky 时，通过 Proxy Protocol v2 与可信 CIDR 列表获取客户端真实 IP。</p>
+<h2>🚀 快速开始</h2>
+<p>如果您是第一次使用 DockWer，建议按以下顺序阅读：</p>
+<ol>
+<li><strong>部署指南</strong>：完成 DockWer 的首次启动</li>
+<li><strong>导航页使用教程</strong>：了解主页与个性化设置</li>
+<li><strong>容器管理使用教程</strong>：掌握日常容器操作</li>
+<li><strong>Compose 使用教程</strong>：管理多容器编排项目</li>
+<li><strong>Agent 使用教程</strong>：接入远程节点</li>
+<li><strong>图标管理使用教程</strong>：整理图标资源</li>
+</ol>
+<h2>💡 使用技巧</h2>
+<ul>
+<li><strong>快速搜索</strong>：使用 <code>Ctrl+F</code>（Mac：<code>Cmd+F</code>）查找容器或打开搜索</li>
+<li><strong>批量操作</strong>：进入选择模式后可以批量启停、更新或删除</li>
+<li><strong>个性化设置</strong>：点击右上角齿轮，调整卡片、背景、页面与导航</li>
+<li><strong>实时排障</strong>：容器详情中的“日志”和“终端”直接使用 WebSocket 实时流</li>
+<li><strong>系统备份</strong>：定期使用仪表盘设置中的备份功能导出配置</li>
+</ul>
+<hr>
+<p><strong>祝您使用愉快！</strong> 🎉</p>
+</article>
+<article class="doc-section" id="doc-1-deploy"><h1>DockWer 部署指南</h1>
+<h2>概述</h2>
+<p>DockWer 是一套全能 NAS 与容器管理平台。它复用了 DockTer 1.0.2.37 的 Web 客户端与接口协议，并重新实现了后端、品牌标识与文档。你可以直接在装有 Node.js 的电脑或 NAS 上运行它，也可以按常规 Docker 项目的习惯进行容器化部署。</p>
+<blockquote>
+<p><strong>关于运行模式</strong>：当前版本内置完整的<strong>本地演示运行时</strong>。在未连接 Docker 守护进程的机器上，容器、Compose、Agent、镜像、网络、存储卷等模块会操作持久化在 <code>./data</code> 中的演示数据集，方便体验全部界面与操作流程。文件、图标、背景、用户与系统设置均为真实持久化存储。</p>
+</blockquote>
+<h2>环境要求</h2>
+<ul>
+<li>Node.js 18 或更高版本（推荐 Node.js 20+）</li>
+<li>npm 9 或更高版本</li>
+<li>现代浏览器（Chrome、Edge、Firefox、Safari）</li>
+<li>可选：Docker 与 Docker Compose（用于自行容器化部署 DockWer 本身）</li>
+</ul>
+<h2>方式一：Node.js 直接运行</h2>
+<h3>1. 进入项目目录</h3>
+<pre><code class="language-bash">cd /path/to/DockWer
+</code></pre>
+<h3>2. 安装依赖</h3>
+<pre><code class="language-bash">npm install
+</code></pre>
+<h3>3. 启动服务</h3>
+<pre><code class="language-bash">npm start
+</code></pre>
+<p>启动后终端会显示：</p>
+<pre><code class="language-text">DockWer 已启动: http://localhost:9028  (模式: demo)
+</code></pre>
+<h3>4. 访问并登录</h3>
+<p>在浏览器中打开：</p>
+<pre><code class="language-text">http://你的服务器IP:9028
+</code></pre>
+<p>默认账号与密码：</p>
+<pre><code class="language-text">账号：admin
+密码：password
+</code></pre>
+<p>为了安全，请在首次登录后前往<strong>设置 → 账号设置</strong>修改密码。</p>
+<h2>配置项</h2>
+<p>通过环境变量调整启动行为：</p>
+<table>
+<thead>
+<tr>
+<th>环境变量</th>
+<th>默认值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>DOCKWER_HOST</code></td>
+<td><code>0.0.0.0</code></td>
+<td>监听地址</td>
+</tr>
+<tr>
+<td><code>DOCKWER_PORT</code></td>
+<td><code>9028</code></td>
+<td>HTTP 与 WebSocket 端口</td>
+</tr>
+<tr>
+<td><code>DOCKWER_DATA_DIR</code></td>
+<td><code>./data</code></td>
+<td>数据目录，保存状态、文件、图标、背景、Compose 副本与日志</td>
+</tr>
+</tbody></table>
+<p>PowerShell 示例：</p>
+<pre><code class="language-powershell">$env:DOCKWER_PORT = &quot;9030&quot;
+$env:DOCKWER_DATA_DIR = &quot;D:\DockWerData&quot;
+npm start
+</code></pre>
+<p>Linux / macOS 示例：</p>
+<pre><code class="language-bash">DOCKWER_PORT=9030 DOCKWER_DATA_DIR=/volume1/docker/dockwer/data npm start
+</code></pre>
+<h2>数据目录说明</h2>
+<pre><code class="language-text">data/
+├── state.json        # 用户、容器、Compose、Agent、设置等持久化状态
+├── files/            # 文件管理器的虚拟根目录
+├── icons/            # 图标库（内置 SVG 与用户上传）
+├── backgrounds/      # 背景图片与视频
+├── compose/          # Compose 项目文件副本
+├── uploads/          # 用户头像等上传文件
+└── logs/
+    └── dockwer.log   # 系统日志（可在“日志”页面实时查看）
+</code></pre>
+<p>备份时只需备份整个 <code>data/</code> 目录。系统设置中的“备份与恢复”也会导出 <code>state.json</code>、图标、背景、Compose 配置与日志。</p>
+<h2>方式二：Docker Compose 容器化运行</h2>
+<p>在项目根目录提供了 <code>docker-compose.yml</code>，可按需修改端口和数据卷路径：</p>
+<pre><code class="language-bash">docker compose up -d
+docker compose logs -f dockwer
+</code></pre>
+<p>停止服务：</p>
+<pre><code class="language-bash">docker compose down
+</code></pre>
+<p>说明：项目内的 <code>docker-compose.yml</code> 用于运行 DockWer 本身。演示运行时并不要求挂载 <code>/var/run/docker.sock</code>。</p>
+<h2>验证部署</h2>
+<ol>
+<li><p>检查进程与端口：</p>
+<pre><code class="language-bash">curl -I http://127.0.0.1:9028/
+</code></pre>
+</li>
+<li><p>访问首页，确认出现 DockWer 登录页与灯塔 W 标志。</p>
+</li>
+<li><p>使用 <code>admin / password</code> 登录，确认可以看到导航页、容器、Compose、Agent 等模块。</p>
+</li>
+<li><p>打开“日志”页面，确认实时日志流正常输出。</p>
+</li>
+</ol>
+<h2>常见问题</h2>
+<h3>Q：端口 9028 被占用怎么办？</h3>
+<p>通过 <code>DOCKWER_PORT</code> 指定其他端口，或停止占用该端口的程序。</p>
+<h3>Q：忘记登录密码怎么办？</h3>
+<p>停止服务，删除 <code>data/state.json</code> 后重新启动，会恢复默认账号 <code>admin / password</code>。此操作同时会重置所有演示数据；如只需重置密码，可先备份 <code>data/</code> 目录。</p>
+<h3>Q：上传的文件保存在哪里？</h3>
+<p>文件管理器中的 <code>/</code> 映射到 <code>data/files/</code>，所有上传、编辑、新建与移动操作都会真实写入该目录。</p>
+<h3>Q：如何恢复默认演示数据？</h3>
+<p>停止服务，删除整个 <code>data/</code> 目录后重新执行 <code>npm start</code>，DockWer 会自动重新生成演示数据、内置图标与背景。</p>
+<h3>Q：页面显示的语言与 DockTer 一致吗？</h3>
+<p>是。DockWer 使用与 DockTer 1.0.2.37 相同的 Vue 3 + Vuetify 管理界面结构，保留了全部文案、页面、快捷键与交互流程，只替换了品牌名称、Logo、内置安装命令与后端服务。</p>
+</article>
+<article class="doc-section" id="doc-2-dashboard"><h1>Dashboard 使用教程</h1>
+<h2>概述</h2>
+<p>Dashboard 是 DockWer 的主页，提供了容器卡片的快速访问、系统统计、个性化设置等功能。通过 Dashboard，您可以快速访问常用容器、监控系统状态，并根据个人喜好自定义界面样式。本教程将详细介绍 Dashboard 的各项功能使用方法。</p>
+<h2>主要功能</h2>
+<h3>1. 容器卡片管理</h3>
+<p>容器卡片是 Dashboard 的核心功能，通过卡片可以快速访问和管理容器。</p>
+<h4>添加容器卡片</h4>
+<p><strong>方法一：从容器列表添加</strong></p>
+<ol>
+<li>打开设置抽屉，选择<strong>容器管理</strong>标签页</li>
+<li>在容器列表中，点击眼睛图标按钮可控制容器是否在主页显示</li>
+<li>点击编辑按钮可进行更详细的配置，包括标题、访问地址、图标等</li>
+</ol>
+<p><strong>方法二：添加自定义卡片</strong></p>
+<ol>
+<li>在 Dashboard 空白区域右键，选择&quot;添加卡片&quot;<ul>
+<li>或者点击分组标题旁的 <strong>+</strong> 按钮</li>
+<li>或者右键指定分组，选择&quot;添加卡片&quot;</li>
+</ul>
+</li>
+<li>在添加卡片对话框中填写信息：<ul>
+<li><strong>标题</strong>：卡片的显示名称</li>
+<li><strong>访问地址（外网）</strong>：外网访问 URL</li>
+<li><strong>内网地址</strong>：内网访问 URL（可选）</li>
+<li><strong>分组</strong>：选择卡片所属分组</li>
+<li><strong>图标</strong>：选择或上传图标（可选）</li>
+</ul>
+</li>
+<li>点击<strong>保存</strong>完成添加</li>
+</ol>
+<h4>编辑卡片</h4>
+<p>编辑卡片有以下两种方式：</p>
+<ol>
+<li><strong>右键编辑</strong>：直接右键点击卡片，选择&quot;配置&quot;</li>
+<li><strong>配置模式编辑</strong>：进入分组配置模式后，直接点击卡片即可打开编辑对话框</li>
+</ol>
+<p>在编辑对话框中可以修改：</p>
+<ul>
+<li>标题</li>
+<li>访问地址（外网/内网）</li>
+<li>分组</li>
+<li>图标</li>
+<li>是否在主页显示</li>
+<li>打开方式（新标签页/当前页面）</li>
+</ul>
+<h4>拖拽排序</h4>
+<p>在配置模式下，可以通过拖拽调整容器卡片的显示顺序：</p>
+<ol>
+<li>点击分组标题旁的<strong>配置</strong>按钮，进入配置模式</li>
+<li>拖拽卡片到目标位置</li>
+<li>排序会自动保存，无需手动确认</li>
+</ol>
+<h3>2. 分组管理</h3>
+<p>通过分组功能，可以将容器卡片进行分类组织，便于管理和查找。</p>
+<h4>创建分组</h4>
+<ol>
+<li>打开设置抽屉，选择<strong>分组管理</strong></li>
+<li>点击&quot;新建分组&quot;按钮</li>
+<li>输入分组名称</li>
+<li>设置优先级（数字越小，分组显示越靠前）</li>
+<li>点击<strong>保存</strong>完成创建</li>
+</ol>
+<h4>编辑分组</h4>
+<ol>
+<li>在分组管理对话框中，找到要编辑的分组</li>
+<li>点击分组旁的编辑按钮</li>
+<li>修改分组名称或优先级</li>
+<li>点击<strong>保存</strong>应用更改</li>
+</ol>
+<h4>删除分组</h4>
+<ol>
+<li>在分组管理对话框中，找到要删除的分组</li>
+<li>点击分组旁的删除按钮</li>
+<li>确认删除操作（删除后，该分组内的容器将自动移动到默认分组）</li>
+</ol>
+<h3>3. 搜索功能</h3>
+<p>Dashboard 提供强大的搜索功能，帮助您快速定位目标容器。</p>
+<h4>使用搜索</h4>
+<ol>
+<li>点击页面顶部的搜索框，或使用快捷键 <code>Ctrl+F</code>（Mac: <code>Cmd+F</code>）</li>
+<li>输入容器名称或标题的关键词</li>
+<li>系统会实时显示匹配的搜索结果</li>
+<li>从搜索结果中选择容器，点击即可访问</li>
+</ol>
+<h3>4. 导航模式</h3>
+<p>Dashboard 支持两种导航模式，您可以根据使用习惯选择最适合的浏览方式。</p>
+<h4>标签页模式</h4>
+<ul>
+<li>所有分组以标签页形式显示在页面顶部</li>
+<li>点击标签可快速切换显示不同分组的容器</li>
+<li>适合分组数量较多的场景，界面更加紧凑</li>
+</ul>
+<h4>侧边栏模式</h4>
+<ul>
+<li>分组以侧边栏形式显示在页面左侧</li>
+<li>点击分组名称，页面会平滑滚动到对应分组</li>
+<li>支持自动隐藏功能（鼠标移开侧边栏时自动收起）</li>
+<li>适合需要同时查看多个分组的场景</li>
+</ul>
+<h4>切换导航模式</h4>
+<ol>
+<li>打开设置抽屉，选择<strong>导航设置</strong></li>
+<li>在导航模式选项中选择&quot;标签页模式&quot;或&quot;侧边栏模式&quot;</li>
+<li>如果选择侧边栏模式，可以开启&quot;自动隐藏&quot;功能</li>
+<li>点击<strong>保存</strong>应用设置</li>
+</ol>
+<h3>5. 右键菜单</h3>
+<p>Dashboard 提供丰富的右键菜单功能，让操作更加便捷高效。</p>
+<h4>Dashboard 空白区域右键菜单</h4>
+<p>在页面空白区域右键点击，可以快速访问以下功能：</p>
+<ul>
+<li>添加卡片</li>
+<li>卡片设置</li>
+<li>背景设置</li>
+<li>页面设置</li>
+<li>容器管理</li>
+<li>搜索引擎设置</li>
+<li>导航设置</li>
+<li>分组管理</li>
+</ul>
+<h4>容器卡片右键菜单</h4>
+<p>在容器卡片上右键点击，可以执行以下操作：</p>
+<ul>
+<li><strong>访问容器</strong>：直接打开容器的访问地址</li>
+<li><strong>配置容器</strong>：打开容器配置对话框</li>
+<li><strong>从主页移除</strong>：将容器从 Dashboard 移除（不会删除容器本身）</li>
+<li><strong>启动/停止/重启容器</strong>：快速执行容器操作（需要容器已配置）</li>
+</ul>
+<h3>6. 网络模式切换</h3>
+<p>Dashboard 支持智能网络模式切换，根据使用场景自动选择最佳访问方式。</p>
+<h4>切换网络模式</h4>
+<ol>
+<li>点击顶部栏的网络模式按钮</li>
+<li>选择以下模式之一：<ul>
+<li><strong>自动模式</strong>：系统根据当前网络环境自动选择内网或外网地址</li>
+<li><strong>内网模式</strong>：强制使用内网地址访问容器</li>
+<li><strong>外网模式</strong>：强制使用外网地址访问容器</li>
+</ul>
+</li>
+</ol>
+<h3>7. 容器状态显示</h3>
+<p>开启容器状态显示功能后，可以在卡片上实时查看容器的运行状态和资源使用情况。</p>
+<h4>开启状态显示</h4>
+<ol>
+<li>打开设置抽屉，选择<strong>容器设置</strong></li>
+<li>开启&quot;显示容器状态&quot;开关</li>
+<li>点击<strong>保存</strong>应用设置</li>
+</ol>
+<p>开启后，容器卡片将显示以下信息：</p>
+<ul>
+<li><strong>运行状态</strong>：运行中/已停止</li>
+<li><strong>CPU 使用率</strong>：实时 CPU 占用百分比</li>
+<li><strong>内存使用情况</strong>：内存使用量和总量</li>
+</ul>
+<h3>8. 卡片样式设置</h3>
+<p>通过卡片样式设置，可以自定义容器卡片的视觉效果，打造个性化的 Dashboard。</p>
+<h4>卡片样式选项</h4>
+<ol>
+<li>打开设置抽屉，选择<strong>卡片设置</strong></li>
+<li>调整以下样式选项：<ul>
+<li><strong>卡片背景颜色</strong>：通过颜色选择器调整卡片的背景透明度和颜色</li>
+<li><strong>图标形状</strong>：选择圆形、圆角矩形或方形</li>
+<li><strong>图标圆角</strong>：调整图标圆角大小（仅圆角矩形）</li>
+<li><strong>标题字体大小</strong>：调整卡片标题的字体大小</li>
+<li><strong>标题字体粗细</strong>：调整标题字体的粗细程度</li>
+</ul>
+</li>
+<li>实时预览效果，满意后点击<strong>保存</strong></li>
+</ol>
+<h3>9. 页面设置</h3>
+<p>页面设置允许您自定义 Dashboard 的整体布局和浏览器显示信息。</p>
+<h4>页面样式选项</h4>
+<ol>
+<li>打开设置抽屉，选择<strong>页面设置</strong></li>
+<li>调整以下选项：<ul>
+<li><strong>页面最大宽度</strong>：限制内容区域的最大宽度，适合大屏幕用户</li>
+<li><strong>页面标题</strong>：自定义浏览器标签页显示的标题</li>
+<li><strong>页面图标（Favicon）</strong>：自定义浏览器标签页显示的图标</li>
+</ul>
+</li>
+<li>点击<strong>保存</strong>应用设置</li>
+</ol>
+<h3>10. 背景设置</h3>
+<p>Dashboard 支持自定义背景图片或视频，让您的主页更加个性化。</p>
+<h4>设置背景</h4>
+<ol>
+<li>点击右上角的<strong>设置</strong>按钮（齿轮图标）</li>
+<li>在设置抽屉中找到<strong>背景设置</strong>选项</li>
+<li>点击背景选择框，支持上传多个背景文件</li>
+<li>选择图片或视频文件后，点击<strong>上传</strong>按钮</li>
+<li>上传完成后，从下拉列表中选择要使用的背景</li>
+<li>调整背景模糊度滑块（可选，让背景更加柔和）</li>
+<li>如果使用视频背景，可以调整视频播放速度</li>
+</ol>
+<h4>背景管理</h4>
+<ul>
+<li><strong>上传新背景</strong>：点击&quot;上传&quot;按钮，选择图片或视频文件（支持批量上传）</li>
+<li><strong>切换背景</strong>：在背景列表中点击背景名称即可快速切换</li>
+<li><strong>删除背景</strong>：在背景列表中点击删除按钮，可删除不需要的背景</li>
+<li><strong>批量删除</strong>：选择多个背景后，可进行批量删除操作</li>
+</ul>
+<h3>11. 统计卡片和标语视图</h3>
+<p>Dashboard 顶部提供系统统计信息，并支持切换到标语视图模式。</p>
+<h4>统计卡片功能</h4>
+<p>统计卡片显示以下信息：</p>
+<ul>
+<li><strong>系统占用</strong>：实时显示 CPU 和内存使用情况</li>
+<li><strong>硬盘使用</strong>：显示磁盘空间使用情况</li>
+</ul>
+<p>点击统计卡片可以切换到标语视图，查看大字体标语和当前时间。</p>
+<h4>设置标语</h4>
+<ol>
+<li>打开设置抽屉，选择<strong>标语时间</strong>标签页</li>
+<li>输入标语文本（支持多行输入，使用换行符分隔）</li>
+<li>设置标语样式：<ul>
+<li>字体大小</li>
+<li>字体颜色</li>
+<li>字体粗细</li>
+<li>行高</li>
+</ul>
+</li>
+<li>设置时间样式：<ul>
+<li>时间格式（12小时制/24小时制）</li>
+<li>日期格式</li>
+<li>字体大小、颜色和粗细</li>
+</ul>
+</li>
+<li>实时预览效果，满意后点击<strong>保存</strong></li>
+</ol>
+<h4>标语视图</h4>
+<p>点击统计卡片后，页面会切换到标语视图，以大字体显示自定义标语和实时更新的时间、日期。再次点击统计卡片可切换回卡片视图。</p>
+<h2>快捷键</h2>
+<ul>
+<li><code>Ctrl+F</code> / <code>Cmd+F</code>：打开搜索对话框</li>
+</ul>
+<h2>小贴士</h2>
+<ol>
+<li><strong>快速添加卡片</strong>：在空白区域右键选择&quot;添加卡片&quot;是最快的添加方式</li>
+<li><strong>批量管理</strong>：使用分组功能可以更好地组织大量容器</li>
+<li><strong>个性化设置</strong>：通过背景、卡片样式等设置，打造专属的 Dashboard</li>
+<li><strong>状态监控</strong>：开启容器状态显示，实时了解容器运行情况</li>
+<li><strong>网络切换</strong>：根据使用场景快速切换内外网模式</li>
+</ol>
+<h2>常见问题</h2>
+<h3>Q: 如何恢复默认设置？</h3>
+<p>A: 在对应的设置页面点击&quot;重置&quot;按钮即可恢复默认值。</p>
+<h3>Q: 容器卡片不显示怎么办？</h3>
+<p>A: 检查容器是否开启了&quot;在主页显示&quot;选项，以及是否在正确的分组中。</p>
+<h3>Q: 背景图片不显示？</h3>
+<p>A: 检查图片格式是否支持，建议使用 JPG、PNG 或 WEBP 格式。</p>
+<h3>Q: 如何快速找到某个容器？</h3>
+<p>A: 使用搜索功能（<code>Ctrl+F</code>）或按分组查找。</p>
+</article>
+<article class="doc-section" id="doc-3-containers"><h1>容器管理使用教程</h1>
+<h2>概述</h2>
+<p>容器管理页面是 DockWer 的核心功能之一，提供了完整的 Docker 容器管理能力，包括容器的查看、操作、监控、配置等功能。</p>
+<h2>主要功能</h2>
+<h3>1. 容器视图</h3>
+<p>容器管理页面支持两种视图模式：列表视图和卡片视图。</p>
+<h4>切换视图</h4>
+<p>点击搜索栏最右侧的按钮即可进行切换</p>
+<h4>列表视图</h4>
+<p>列表视图以紧凑的列表形式显示所有容器，适合快速浏览和批量操作。</p>
+<h4>卡片视图</h4>
+<p>卡片视图以卡片形式展示容器，信息更直观，适合可视化浏览。</p>
+<h3>2. 容器操作</h3>
+<h4>启动容器</h4>
+<ol>
+<li>在容器列表中找到目标容器</li>
+<li>点击<strong>启动</strong>按钮（绿色播放图标）</li>
+<li>等待容器启动完成</li>
+</ol>
+<h4>停止容器</h4>
+<ol>
+<li>找到运行中的容器</li>
+<li>点击<strong>停止</strong>按钮（黄色停止图标）</li>
+<li>确认停止操作</li>
+</ol>
+<h4>重启容器</h4>
+<ol>
+<li>找到运行中的容器</li>
+<li>点击<strong>重启</strong>按钮（蓝色重启图标）</li>
+<li>容器将先停止再启动</li>
+</ol>
+<h4>更新容器</h4>
+<p>更新容器会拉取最新镜像并重新创建容器。</p>
+<ol>
+<li>点击容器的<strong>更新</strong>按钮（绿色更新图标）</li>
+<li>在更新对话框中：<ul>
+<li>查看当前镜像</li>
+<li>修改目标镜像（可选）</li>
+<li>选择是否拉取镜像</li>
+<li>选择是否删除旧容器</li>
+</ul>
+</li>
+<li>点击<strong>确认更新</strong></li>
+<li>在任务进度对话框中查看更新进度</li>
+</ol>
+<h4>删除容器</h4>
+<ol>
+<li>点击容器的<strong>删除</strong>按钮（红色删除图标）</li>
+<li>在确认对话框中：<ul>
+<li>选择是否同时删除镜像</li>
+<li>确认删除操作</li>
+</ul>
+</li>
+<li>点击<strong>删除</strong></li>
+</ol>
+<h3>3. 容器详情</h3>
+<p>点击容器名称或卡片可打开容器详情对话框，查看详细信息。</p>
+<h4>信息概览标签页</h4>
+<p>显示容器的基本信息：</p>
+<ul>
+<li>容器状态</li>
+<li>镜像信息</li>
+<li>创建时间</li>
+<li>运行时间</li>
+<li>端口映射</li>
+<li>存储映射</li>
+<li>环境变量</li>
+<li>网络配置</li>
+</ul>
+<h4>信息监控标签页</h4>
+<p>实时监控容器的资源使用情况：</p>
+<ul>
+<li>CPU 使用率（图表）</li>
+<li>内存使用情况（图表）</li>
+<li>网络流量（图表）</li>
+<li>当前网络速度</li>
+</ul>
+<h4>日志标签页</h4>
+<p>查看容器的实时日志输出：</p>
+<ul>
+<li>实时日志流</li>
+<li>日志过滤</li>
+<li>日志搜索</li>
+<li>自动滚动</li>
+</ul>
+<h4>终端标签页</h4>
+<p>进入容器的交互式终端：</p>
+<ul>
+<li>终端界面</li>
+<li>命令输入</li>
+<li>命令历史</li>
+<li>自动连接</li>
+</ul>
+<h4>自定义标签页</h4>
+<p>配置容器的显示信息：</p>
+<ul>
+<li>标题</li>
+<li>访问地址（外网/内网）</li>
+<li>图标</li>
+<li>分组</li>
+<li>是否在主页显示</li>
+<li>打开方式</li>
+</ul>
+<h4>设置标签页</h4>
+<p>修改容器的配置：</p>
+<ul>
+<li>容器名称</li>
+<li>资源限制（CPU、内存）</li>
+<li>端口映射</li>
+<li>存储映射</li>
+<li>环境变量</li>
+<li>网络配置</li>
+<li>自动启动</li>
+</ul>
+<h4>Compose 标签页</h4>
+<p>将容器配置导出为 Docker Compose 格式：</p>
+<ul>
+<li>生成 Compose 文件</li>
+<li>复制 YAML 内容</li>
+<li>创建 Compose 项目</li>
+</ul>
+<h3>4. 批量操作</h3>
+<p>容器管理支持批量操作多个容器。</p>
+<h4>进入选择模式</h4>
+<ol>
+<li>点击顶部工具栏的<strong>选择模式</strong>按钮</li>
+<li>容器列表进入多选状态</li>
+<li>点击容器卡片或复选框选择容器</li>
+</ol>
+<h3>5. 搜索和筛选</h3>
+<h4>搜索容器</h4>
+<ol>
+<li>在顶部搜索框输入容器名称</li>
+<li>列表自动过滤显示匹配的容器</li>
+<li>支持部分匹配搜索</li>
+</ol>
+<h4>统计卡片筛选</h4>
+<p>点击顶部的统计卡片可以按状态筛选容器：</p>
+<ul>
+<li><strong>全部</strong>：显示所有容器</li>
+<li><strong>运行中</strong>：只显示运行中的容器</li>
+<li><strong>已停止</strong>：只显示已停止的容器</li>
+<li><strong>其他状态</strong>：按对应状态筛选</li>
+</ul>
+<h3>6. 排序功能</h3>
+<p>容器列表支持多种排序方式。</p>
+<h4>排序选项</h4>
+<ol>
+<li>点击顶部工具栏的排序下拉菜单</li>
+<li>选择排序方式：<ul>
+<li><strong>名称（A-Z）</strong>：按名称字母顺序</li>
+<li><strong>名称（Z-A）</strong>：按名称字母倒序</li>
+<li><strong>状态</strong>：按运行状态排序</li>
+<li><strong>创建时间</strong>：按创建时间排序</li>
+<li><strong>更新时间</strong>：按更新时间排序</li>
+</ul>
+</li>
+</ol>
+<h3>7. 置顶功能</h3>
+<p>可以将常用容器置顶显示。</p>
+<h4>置顶容器</h4>
+<ol>
+<li>点击容器操作菜单中的<strong>置顶</strong>按钮</li>
+<li>容器将移动到列表顶部</li>
+<li>置顶的容器会显示置顶图标</li>
+</ol>
+<h4>置顶排序</h4>
+<ol>
+<li>点击搜索栏右侧的<strong>置顶排序</strong>按钮</li>
+<li>在对话框中：<ul>
+<li>查看所有置顶容器</li>
+<li>拖拽调整置顶顺序</li>
+<li>移除置顶</li>
+</ul>
+</li>
+<li>点击<strong>保存</strong></li>
+</ol>
+<h3>8. Docker Run 功能</h3>
+<p>可以直接通过 Docker Run 命令创建容器。</p>
+<h4>使用 Docker Run</h4>
+<ol>
+<li>点击搜索栏右侧的<strong>Docker Run</strong>按钮</li>
+<li>在对话框中输入 Docker Run 命令</li>
+<li>系统自动解析命令参数</li>
+<li>查看解析结果</li>
+<li>点击<strong>创建</strong>按钮</li>
+<li>在日志对话框中查看创建进度</li>
+</ol>
+<h3>9. 任务进度</h3>
+<p>可以查看所有后台任务的执行进度。</p>
+<h4>查看任务进度</h4>
+<ol>
+<li>点击顶部工具栏的<strong>任务进度</strong>按钮</li>
+<li>在对话框中查看：<ul>
+<li>所有运行中的任务</li>
+<li>任务状态（运行中/已完成/失败）</li>
+<li>任务详情</li>
+<li>任务日志</li>
+</ul>
+</li>
+</ol>
+<h3>10. 缩放功能</h3>
+<p>可以调整容器列表的显示大小。</p>
+<h4>调整缩放</h4>
+<ol>
+<li>使用顶部工具栏的缩放滑块</li>
+<li>向左拖动缩小，向右拖动放大</li>
+<li>缩放范围：50% - 200%</li>
+</ol>
+<h2>常见问题</h2>
+<h3>Q: 容器更新失败怎么办？</h3>
+<p>A: 检查网络连接，确保可以访问 Docker Hub 或配置的镜像仓库。查看任务进度对话框中的错误信息。</p>
+<h3>Q: 如何查看容器的详细日志？</h3>
+<p>A: 打开容器详情，切换到&quot;日志&quot;标签页，可以查看完整的容器日志输出。</p>
+<h3>Q: 批量操作时如何选择特定容器？</h3>
+<p>A: 进入选择模式后，点击容器卡片或复选框即可选择/取消选择。</p>
+<h3>Q: 容器状态不更新？</h3>
+<p>A: 容器列表会自动刷新，如果状态未更新，可以手动刷新页面。</p>
+<h3>Q: 如何导出容器配置？</h3>
+<p>A: 在容器详情的&quot;Compose&quot;标签页可以生成 Docker Compose 配置文件。</p>
+</article>
+<article class="doc-section" id="doc-4-compose"><h1>Compose 使用教程</h1>
+<h2>概述</h2>
+<p>Compose 管理页面提供了 Docker Compose 项目的完整管理功能，包括项目的创建、编辑、启动、停止、监控等操作。</p>
+<h2>主要功能</h2>
+<h3>1. 项目列表</h3>
+<p>Compose 页面以列表或卡片形式展示所有 Compose 项目。</p>
+<h4>列表视图</h4>
+<p>列表视图显示项目的详细信息：</p>
+<ul>
+<li>项目图标和名称</li>
+<li>运行状态</li>
+<li>服务数量</li>
+<li>服务列表</li>
+<li>运行时长</li>
+</ul>
+<h4>卡片视图</h4>
+<p>卡片视图以卡片形式展示项目，信息更直观。</p>
+<h3>2. 创建项目</h3>
+<h4>创建新项目</h4>
+<ol>
+<li>点击顶部工具栏的<strong>新建项目</strong>按钮（加号图标）</li>
+<li>在创建对话框中：<ul>
+<li>输入项目名称</li>
+<li>编辑 Compose YAML 内容</li>
+<li>编辑环境变量（可选）</li>
+</ul>
+</li>
+<li>点击<strong>创建</strong></li>
+</ol>
+<h4>YAML 编辑器功能</h4>
+<ul>
+<li><strong>语法高亮</strong>：自动识别 YAML 语法</li>
+<li><strong>自动补全</strong>：输入时提供代码提示</li>
+<li><strong>错误检查</strong>：实时检查 YAML 语法错误</li>
+<li><strong>格式化</strong>：自动格式化 YAML 代码</li>
+</ul>
+<h3>3. 项目操作</h3>
+<h4>启动项目</h4>
+<ol>
+<li>找到目标项目</li>
+<li>点击<strong>启动</strong>按钮（绿色播放图标）</li>
+<li>在进度对话框中查看启动日志</li>
+<li>等待所有服务启动完成</li>
+</ol>
+<h4>停止项目</h4>
+<ol>
+<li>找到运行中的项目</li>
+<li>点击<strong>停止</strong>按钮（黄色停止图标）</li>
+<li>在进度对话框中查看停止日志</li>
+<li>等待所有服务停止</li>
+</ol>
+<h4>重启项目</h4>
+<ol>
+<li>找到运行中的项目</li>
+<li>点击<strong>重启</strong>按钮（蓝色重启图标）</li>
+<li>项目将先停止再启动</li>
+</ol>
+<h4>构建项目</h4>
+<p>重新构建项目的所有服务：</p>
+<ol>
+<li>点击项目的<strong>构建</strong>按钮（工具图标）</li>
+<li>在进度对话框中查看构建日志</li>
+<li>等待构建完成</li>
+</ol>
+<h4>更新项目</h4>
+<p>更新项目会拉取最新镜像并重新创建服务：</p>
+<ol>
+<li>点击项目的<strong>更新</strong>按钮（绿色更新图标）</li>
+<li>在进度对话框中查看更新日志</li>
+<li>等待更新完成</li>
+</ol>
+<h4>删除项目</h4>
+<ol>
+<li>点击项目的<strong>删除</strong>按钮（红色删除图标）</li>
+<li>在确认对话框中确认删除</li>
+<li>选择是否同时删除相关资源（容器、网络、卷等）</li>
+</ol>
+<h3>4. 项目详情</h3>
+<p>点击项目名称或卡片可打开项目详情对话框。</p>
+<h4>信息概览标签页</h4>
+<h4>YAML 标签页</h4>
+<p>查看和编辑项目的 Compose YAML 配置：</p>
+<ul>
+<li>完整的 YAML 内容</li>
+<li>语法高亮</li>
+<li>编辑功能</li>
+<li>保存更改</li>
+</ul>
+<h4>日志标签页</h4>
+<p>查看项目的实时日志：</p>
+<ul>
+<li>所有服务的日志</li>
+<li>日志过滤（按服务）</li>
+<li>日志搜索</li>
+<li>自动滚动</li>
+</ul>
+<h4>环境变量标签页</h4>
+<p>管理项目的环境变量：</p>
+<ul>
+<li>查看所有环境变量</li>
+<li>添加新环境变量</li>
+<li>编辑现有环境变量</li>
+<li>删除环境变量</li>
+</ul>
+<h3>5. 批量操作</h3>
+<p>Compose 页面支持批量操作多个项目。</p>
+<h4>批量启动</h4>
+<ol>
+<li>进入选择模式</li>
+<li>选择多个已停止的项目</li>
+<li>点击浮动操作栏的<strong>启动</strong>按钮</li>
+<li>批量启动所有选中的项目</li>
+</ol>
+<h4>批量停止</h4>
+<ol>
+<li>选择多个运行中的项目</li>
+<li>点击浮动操作栏的<strong>停止</strong>按钮</li>
+<li>批量停止所有选中的项目</li>
+</ol>
+<h4>批量更新</h4>
+<ol>
+<li>选择多个项目</li>
+<li>点击浮动操作栏的<strong>更新</strong>按钮</li>
+<li>系统会为每个项目提交更新任务</li>
+<li>在任务进度对话框中查看所有更新任务</li>
+</ol>
+<h3>6. 置顶功能</h3>
+<p>可以将常用项目置顶显示。</p>
+<h4>置顶项目</h4>
+<ol>
+<li>点击项目操作菜单中的<strong>置顶</strong>按钮</li>
+<li>项目将移动到列表顶部</li>
+<li>置顶的项目会显示置顶图标</li>
+</ol>
+<h4>置顶排序</h4>
+<ol>
+<li>点击顶部工具栏的<strong>置顶排序</strong>按钮</li>
+<li>在对话框中：<ul>
+<li>查看所有置顶项目</li>
+<li>拖拽调整置顶顺序</li>
+<li>移除置顶</li>
+</ul>
+</li>
+<li>点击<strong>保存</strong></li>
+</ol>
+<h3>7. 公共环境变量</h3>
+<p>可以为所有 Compose 项目设置公共环境变量。</p>
+<h4>编辑公共环境变量</h4>
+<ol>
+<li>点击顶部工具栏的<strong>编辑公共环境变量</strong>按钮</li>
+<li>在对话框中：<ul>
+<li>查看所有公共环境变量</li>
+<li>添加新环境变量</li>
+<li>编辑现有环境变量</li>
+<li>删除环境变量</li>
+</ul>
+</li>
+<li>点击<strong>保存</strong></li>
+</ol>
+<h3>8. 一键替换环境变量</h3>
+<p>可以批量替换所有项目中的环境变量值。</p>
+<h4>使用一键替换</h4>
+<ol>
+<li>点击搜索框右侧的<strong>一键替换环境变量</strong>按钮</li>
+<li>在对话框中：<ul>
+<li>输入要查找的环境变量名</li>
+<li>输入新的环境变量值</li>
+<li>选择要替换的项目（可选）</li>
+</ul>
+</li>
+<li>点击<strong>替换</strong></li>
+<li>查看替换结果</li>
+</ol>
+<h3>9. 一键备份</h3>
+<p>可以一键备份所有 Compose 项目。</p>
+<h4>备份所有项目</h4>
+<ol>
+<li>点击搜索框右侧的<strong>一键备份所有 Compose</strong>按钮</li>
+<li>系统开始备份所有项目</li>
+<li>在备份对话框中查看备份进度</li>
+<li>备份完成后可以下载备份文件</li>
+</ol>
+<h3>10. 搜索和筛选</h3>
+<h4>搜索项目</h4>
+<ol>
+<li>在顶部搜索框输入项目名称</li>
+<li>列表自动过滤显示匹配的项目</li>
+<li>支持部分匹配搜索</li>
+</ol>
+<h4>统计卡片筛选</h4>
+<p>点击顶部的统计卡片可以按状态筛选项目：</p>
+<ul>
+<li><strong>全部</strong>：显示所有项目</li>
+<li><strong>运行中</strong>：只显示运行中的项目</li>
+<li><strong>已停止</strong>：只显示已停止的项目</li>
+<li><strong>其他状态</strong>：按对应状态筛选</li>
+</ul>
+<h3>11. 排序功能</h3>
+<p>项目列表支持多种排序方式。</p>
+<h4>排序选项</h4>
+<ol>
+<li>点击顶部工具栏的排序下拉菜单</li>
+<li>选择排序方式：<ul>
+<li><strong>名称（A-Z）</strong>：按名称字母顺序</li>
+<li><strong>名称（Z-A）</strong>：按名称字母倒序</li>
+<li><strong>状态</strong>：按运行状态排序</li>
+<li><strong>创建时间</strong>：按创建时间排序</li>
+<li><strong>更新时间</strong>：按更新时间排序</li>
+</ul>
+</li>
+</ol>
+<h3>12. 缩放功能</h3>
+<p>可以调整项目列表的显示大小。</p>
+<h4>调整缩放</h4>
+<ol>
+<li>使用顶部工具栏的缩放滑块</li>
+<li>向左拖动缩小，向右拖动放大</li>
+<li>缩放范围：50% - 200%</li>
+</ol>
+<h2>操作技巧</h2>
+<ol>
+<li><strong>快速创建</strong>：使用模板快速创建常用类型的 Compose 项目</li>
+<li><strong>批量管理</strong>：使用批量操作功能快速管理多个项目</li>
+<li><strong>环境变量复用</strong>：使用公共环境变量避免重复配置</li>
+<li><strong>一键备份</strong>：定期备份所有项目配置，防止数据丢失</li>
+<li><strong>日志监控</strong>：在详情页的日志标签页实时查看项目运行状态</li>
+</ol>
+<h2>常见问题</h2>
+<h3>Q: Compose 项目启动失败怎么办？</h3>
+<p>A: 检查 YAML 语法是否正确，查看日志标签页中的错误信息，确认所有服务配置正确。</p>
+<h3>Q: 如何更新单个服务？</h3>
+<p>A: 在项目详情中编辑 YAML，修改对应服务的镜像版本，然后更新项目。</p>
+<h3>Q: 公共环境变量如何生效？</h3>
+<p>A: 公共环境变量会在所有 Compose 项目启动时自动注入，无需在每个项目中单独配置。</p>
+<h3>Q: 备份文件包含什么内容？</h3>
+<p>A: 备份文件包含所有项目的 YAML 配置和环境变量，但不包含数据卷内容。</p>
+<h3>Q: 如何恢复备份？</h3>
+<p>A: 解压备份文件，然后使用创建项目功能逐个导入 YAML 配置。</p>
+</article>
+<article class="doc-section" id="doc-5-agents"><h1>Agent 使用教程</h1>
+<h2>概述</h2>
+<p>Agent 管理页面用于管理远程 Docker 节点，支持添加、配置、监控多个 Agent，实现统一的容器管理。</p>
+<h2>主要功能</h2>
+<h3>1. Agent 列表</h3>
+<p>Agent 页面以列表或卡片形式展示所有 Agent 节点。</p>
+<h4>列表视图</h4>
+<p>列表视图显示 Agent 的详细信息：</p>
+<ul>
+<li>Agent 名称</li>
+<li>远程地址</li>
+<li>连接状态</li>
+<li>系统信息（CPU、内存、磁盘）</li>
+<li>运行时间</li>
+<li>容器数量</li>
+</ul>
+<h4>卡片视图</h4>
+<p>卡片视图以卡片形式展示 Agent，信息更直观。</p>
+<h3>2. 创建 Agent</h3>
+<h4>添加新 Agent</h4>
+<ol>
+<li>点击顶部工具栏的<strong>新建 Agent</strong>按钮（加号图标）</li>
+<li>在创建对话框中填写信息：</li>
+</ol>
+<p><strong>基本信息标签页</strong>：</p>
+<ul>
+<li><strong>名称</strong>：Agent 的显示名称（必填）</li>
+<li><strong>远程地址</strong>：Agent 的访问地址，如 <code>http://192.168.1.100:19029</code>（必填）</li>
+<li><strong>Token</strong>：Agent 的认证令牌（新建时必填）</li>
+<li><strong>Agent ID</strong>：留空则自动生成 UUID</li>
+</ul>
+<h4>安装 Agent</h4>
+<p>在添加 Agent 之前，需要在目标服务器上安装 Agent 服务。</p>
+<p><strong>安装方式说明：</strong></p>
+<ul>
+<li><strong>二进制模式</strong>：适用于一般 Linux 系统（Debian、Ubuntu 等），可以直接通过 SSH 控制服务器</li>
+<li><strong>Docker 模式</strong>：适用于一切系统（Mac、OpenWrt 等），但不可以 SSH 控制</li>
+</ul>
+<p><strong>安装步骤：</strong></p>
+<ol>
+<li>点击顶部工具栏的<strong>安装命令</strong>按钮</li>
+<li>选择安装方式：<ul>
+<li><strong>一键安装（常规源）</strong>：从 GitHub 下载二进制文件</li>
+<li><strong>一键安装（国内源）</strong>：从 CDN 下载（适合国内用户）</li>
+</ul>
+</li>
+<li>复制安装命令</li>
+<li>在目标服务器上执行安装命令</li>
+</ol>
+<h3>3. Agent 配置</h3>
+<h4>编辑 Agent</h4>
+<ol>
+<li>点击 Agent 卡片或列表项</li>
+<li>在编辑对话框中修改信息：</li>
+</ol>
+<p><strong>基本信息</strong>：</p>
+<ul>
+<li>修改名称</li>
+<li>修改远程地址</li>
+<li>更新 Token（可选）</li>
+</ul>
+<p><strong>套餐信息标签页</strong>：</p>
+<ul>
+<li><strong>Agent 类型</strong>：免费或付费</li>
+<li><strong>价格</strong>：付费类型设置价格</li>
+<li><strong>货币单位</strong>：选择货币类型</li>
+<li><strong>账单周期</strong>：设置计费周期（天）</li>
+<li><strong>过期时间</strong>：设置到期时间</li>
+<li><strong>自动续期</strong>：到期后自动续期</li>
+<li><strong>流量限制</strong>：设置流量上限（GB）</li>
+<li><strong>流量限制类型</strong>：总和/最大值/最小值/仅上传/仅下载</li>
+<li><strong>流量刷新日</strong>：每月流量重置日期</li>
+<li><strong>带宽限制</strong>：设置带宽上限（Mbps）</li>
+<li><strong>缺省流量</strong>：填充缺失日期的流量值</li>
+</ul>
+<p><strong>流量统计标签页</strong>：</p>
+<ul>
+<li>查看流量统计图表</li>
+<li>选择时间范围（7天/15天/1个月）</li>
+<li>查看上传和下载流量</li>
+<li>查看总流量统计</li>
+</ul>
+<h3>4. Agent 操作</h3>
+<h4>测试连接</h4>
+<ol>
+<li>点击 Agent 的<strong>测试</strong>按钮</li>
+<li>系统会测试：<ul>
+<li>网络连通性</li>
+<li>Token 认证</li>
+</ul>
+</li>
+<li>在测试结果对话框中查看结果</li>
+</ol>
+<h4>更新Agent</h4>
+<h4>打开终端</h4>
+<p>访问 Agent 服务器的终端：</p>
+<ol>
+<li>点击 Agent 的<strong>终端</strong>按钮</li>
+<li>在终端对话框中：<ul>
+<li>输入命令</li>
+<li>查看命令输出</li>
+<li>执行系统操作</li>
+</ul>
+</li>
+</ol>
+<h3>5. 批量操作</h3>
+<p>Agent 页面支持批量操作多个 Agent。</p>
+<h4>批量测试</h4>
+<ol>
+<li>进入选择模式</li>
+<li>选择多个 Agent</li>
+<li>点击浮动操作栏的<strong>测试</strong>按钮</li>
+<li>批量测试所有选中的 Agent 连接</li>
+</ol>
+<h4>批量更新</h4>
+<ol>
+<li>选择多个 Agent</li>
+<li>点击浮动操作栏的<strong>更新</strong>按钮</li>
+<li>批量更新所有选中 Agent 的容器列表</li>
+</ol>
+<h4>批量删除</h4>
+<ol>
+<li>选择多个 Agent</li>
+<li>点击浮动操作栏的<strong>删除</strong>按钮</li>
+<li>在确认对话框中确认批量删除</li>
+</ol>
+<h3>6. Agent 切换</h3>
+<p>在 Agent 列表中选择 Agent 后，容器管理、Compose 管理等页面会切换到该 Agent，显示该 Agent 上的资源。</p>
+<h4>切换 Agent</h4>
+<ol>
+<li>在 Agent 列表中点击要使用的 Agent</li>
+<li>系统自动切换到该 Agent</li>
+<li>其他页面会显示该 Agent 上的容器和项目</li>
+</ol>
+<h3>7. 排序功能</h3>
+<p>Agent 列表支持拖拽排序。</p>
+<h4>拖拽排序</h4>
+<ol>
+<li>将鼠标放到Agent的标题上</li>
+<li>拖拽 Agent 项到目标位置</li>
+<li>排序自动保存</li>
+</ol>
+<h2>操作技巧</h2>
+<ol>
+<li><strong>快速添加</strong>：使用安装命令快速在服务器上部署 Agent</li>
+<li><strong>批量管理</strong>：使用批量操作功能快速管理多个 Agent</li>
+<li><strong>流量监控</strong>：在流量统计标签页查看 Agent 的流量使用情况</li>
+<li><strong>系统监控</strong>：实时查看 Agent 服务器的资源使用情况</li>
+<li><strong>套餐管理</strong>：为付费 Agent 设置套餐信息，便于计费管理</li>
+</ol>
+<h2>常见问题</h2>
+<h3>Q: Agent 连接失败怎么办？</h3>
+<p>A: 检查网络连通性，确认 Agent 服务正在运行，验证 Token 是否正确。</p>
+<h3>Q: 如何更新 Agent 服务？</h3>
+<p>A: 在 Agent管理界面点击更新按钮</p>
+<h3>Q: 流量统计不准确？</h3>
+<p>A: 检查流量限制类型设置，确认流量刷新日配置正确。</p>
+<h3>Q: 如何查看 Agent 的详细日志？</h3>
+<p>A: 切换到Agent节点后直接查看日志即可</p>
+<h3>Q: 多个 Agent 如何切换？</h3>
+<p>A: 在右上角按钮 Agent 列表中点击要使用的 Agent，系统会自动切换，其他页面会显示该 Agent 的资源。</p>
+</article>
+<article class="doc-section" id="doc-6-icons"><h1>图标管理使用教程</h1>
+<h2>概述</h2>
+<p>图标管理页面用于管理系统中使用的图标文件，支持上传、删除、匹配图标等功能，为容器和 Compose 项目提供图标资源。</p>
+<h2>主要功能</h2>
+<h3>1. 图标列表</h3>
+<p>图标管理页面以列表形式展示所有图标文件。</p>
+<h4>列表显示</h4>
+<p>每个图标显示：</p>
+<ul>
+<li>图标预览（40x40 像素）</li>
+<li>图标名称</li>
+<li>文件大小</li>
+<li>删除按钮</li>
+</ul>
+<p><img src="https://images.symedia.top/2026/01/18/20260118211029_76024cd6.png" alt="">传图标</p>
+<h4>文件上传</h4>
+<ol>
+<li>点击顶部工具栏的<strong>上传图标</strong>按钮</li>
+<li>在对话框中选择<strong>文件上传</strong>标签页</li>
+<li>点击文件选择区域或拖拽文件</li>
+<li>选择图标文件（支持多选）</li>
+<li>支持格式：PNG, JPG, JPEG, GIF, SVG, WEBP, ICO</li>
+<li>点击<strong>上传</strong>按钮</li>
+</ol>
+<h4>从 URL 下载</h4>
+<ol>
+<li>点击<strong>上传图标</strong>按钮</li>
+<li>在对话框中选择<strong>从URL下载</strong>标签页</li>
+<li>输入图标 URL 地址</li>
+<li>点击<strong>下载并上传</strong>按钮</li>
+<li>系统会自动下载图标并上传到图标库</li>
+</ol>
+<h3>3. 一键匹配</h3>
+<p>可以自动为容器或 Compose 项目匹配图标。</p>
+<h4>匹配容器图标</h4>
+<ol>
+<li>点击顶部工具栏的<strong>一键匹配</strong>按钮</li>
+<li>选择<strong>匹配容器图标</strong></li>
+<li>在匹配对话框中：<ul>
+<li>查看需要匹配的容器列表</li>
+<li>系统自动匹配图标</li>
+<li>查看匹配结果</li>
+<li>确认应用匹配</li>
+</ul>
+</li>
+<li>点击<strong>应用</strong>按钮</li>
+</ol>
+<h4>匹配 Compose 图标</h4>
+<ol>
+<li>点击<strong>一键匹配</strong>按钮</li>
+<li>选择<strong>匹配Compose图标</strong></li>
+<li>在匹配对话框中查看和确认匹配结果</li>
+<li>点击<strong>应用</strong>按钮</li>
+</ol>
+<h4>统计卡片筛选</h4>
+<p>点击顶部的统计卡片可以按类型筛选图标：</p>
+<ul>
+<li><strong>总数</strong>：显示所有图标</li>
+<li><strong>图片</strong>：只显示图片格式的图标（PNG, JPG, GIF, WEBP, ICO）</li>
+<li><strong>SVG</strong>：只显示 SVG 格式的图标</li>
+<li><strong>大小</strong>：显示所有图标的总大小</li>
+</ul>
+<h3>6. 排序功能</h3>
+<p>图标列表支持多种排序方式。</p>
+<h4>排序选项</h4>
+<ol>
+<li>点击顶部工具栏的排序下拉菜单</li>
+<li>选择排序方式：<ul>
+<li><strong>名称（A-Z）</strong>：按名称字母顺序</li>
+<li><strong>名称（Z-A）</strong>：按名称字母倒序</li>
+<li><strong>大小（小→大）</strong>：按文件大小升序</li>
+<li><strong>大小（大→小）</strong>：按文件大小降序</li>
+<li><strong>修改时间（新→旧）</strong>：按修改时间降序</li>
+<li><strong>修改时间（旧→新）</strong>：按修改时间升序</li>
+</ul>
+</li>
+</ol>
+<h3>7. 图标预览</h3>
+<p>在列表中可以直接预览图标效果。</p>
+<h4>查看预览</h4>
+<ul>
+<li>图标以 40x40 像素的圆形或圆角矩形显示</li>
+<li>鼠标悬停可查看大图（如果支持）</li>
+<li>点击图标可查看详细信息</li>
+</ul>
+<h3>8. 全选功能</h3>
+<p>可以快速选择所有图标进行批量操作。</p>
+<h4>使用全选</h4>
+<ol>
+<li>点击列表顶部的全选复选框</li>
+<li>所有图标被选中</li>
+<li>再次点击取消全选</li>
+<li>使用浮动操作栏进行批量操作</li>
+</ol>
+<h2>操作技巧</h2>
+<ol>
+<li><strong>批量上传</strong>：选择多个文件一次性上传，提高效率</li>
+<li><strong>URL 下载</strong>：从网络直接下载图标，无需手动保存</li>
+<li><strong>一键匹配</strong>：使用匹配功能快速为容器和项目分配图标</li>
+<li><strong>类型筛选</strong>：使用统计卡片快速筛选特定类型的图标</li>
+<li><strong>排序管理</strong>：使用排序功能整理图标列表，方便查找</li>
+</ol>
+<h2>图标使用建议</h2>
+<h3>图标格式选择</h3>
+<ul>
+<li><strong>PNG</strong>：适合复杂图标，支持透明背景</li>
+<li><strong>SVG</strong>：矢量图标，可无损缩放，文件小</li>
+<li><strong>ICO</strong>：Windows 系统图标格式</li>
+<li><strong>WEBP</strong>：现代格式，文件小，质量高</li>
+</ul>
+<h3>图标尺寸建议</h3>
+<ul>
+<li><strong>容器图标</strong>：建议 64x64 或 128x128 像素</li>
+<li><strong>Compose 图标</strong>：建议 64x64 或 128x128 像素</li>
+<li><strong>文件大小</strong>：建议控制在 100KB 以内</li>
+</ul>
+<h3>图标命名规范</h3>
+<ul>
+<li>使用有意义的名称，便于识别</li>
+<li>避免使用特殊字符</li>
+<li>建议使用小写字母和连字符</li>
+</ul>
+<h2>常见问题</h2>
+<h3>Q: 上传的图标不显示？</h3>
+<p>A: 检查图标格式是否支持，文件是否损坏，尝试重新上传。</p>
+<h3>Q: 如何批量上传图标？</h3>
+<p>A: 在上传对话框中选择多个文件，或使用拖拽方式批量选择文件。</p>
+<h3>Q: 图标匹配不准确？</h3>
+<p>A: 匹配基于名称相似度，确保图标名称与容器/项目名称相关。可以手动调整匹配结果。</p>
+<h3>Q: 可以删除正在使用的图标吗？</h3>
+<p>A: 可以删除，但使用该图标的容器/项目会显示默认图标或图标加载失败。</p>
+<h3>Q: 图标文件大小有限制吗？</h3>
+<p>A: 建议单个图标文件不超过 1MB，过大的文件可能影响加载速度。</p>
+<h3>Q: 如何为容器设置图标？</h3>
+<p>A: 在容器详情页的&quot;自定义&quot;标签页中，可以选择本地图标或输入远程图标 URL。</p>
+</article>
+<article class="doc-section" id="doc-7-frp-lucky"><h1>frp + Lucky 透传 IP 教程</h1>
+<h2>适用场景</h2>
+<p>本教程适用于以下部署架构：</p>
+<ul>
+<li><strong>服务端</strong>：在 VPS 上部署 frps</li>
+<li><strong>客户端</strong>：在本地部署 frpc + Lucky</li>
+</ul>
+<h2>配置步骤</h2>
+<h3>步骤一：配置 frpc 开启 IP 透传</h3>
+<p>在本地 frpc 配置文件中添加以下配置，启用 Proxy Protocol v2 协议以实现 IP 透传：</p>
+<pre><code class="language-toml">[[proxies]]
+name = &quot;Lucky&quot;
+type = &quot;tcp&quot;
+localIP = &quot;192.168.1.100&quot;
+localPort = 16666
+remotePort = 443
+transport.proxyProtocolVersion = &quot;v2&quot;  # 关键配置：开启 IP 透传协议
+</code></pre>
+<blockquote>
+<p><strong>说明</strong>：<code>transport.proxyProtocolVersion = &quot;v2&quot;</code> 这一行是开启 IP 透传的关键配置。</p>
+</blockquote>
+<h3>步骤二：配置 Lucky 信任的 CIDR 列表</h3>
+<p>在 Lucky 中进入 <strong>设置 → 全局代理协议 → 信任的 CIDR 列表</strong>，填入以下内网地址段：</p>
+<pre><code>192.168.0.0/16
+10.0.0.0/8
+127.0.0.0/8
+</code></pre>
+<p>配置界面参考：</p>
+<h2>完成</h2>
+<p>完成以上配置后，重启 frpc 和 Lucky 服务，IP 透传功能即可生效。现在 Lucky 可以正确获取到客户端的真实 IP 地址了。</p>
+</article></div>
+      <div class="docs-empty" id="docs-empty" hidden>没有找到匹配的文档章节，试试更短的关键词。</div>
+    </main>
+  </div>
+  <script src="/site/docs.js"></script>
+</body>
+</html>
