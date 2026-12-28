@@ -863,10 +863,30 @@ export class DockerRuntime extends EventEmitter {
   }
 
   async pruneVolumes() {
+    let deleted = [];
+    let reclaimed = 0;
     try {
-      const res = await this.docker.pruneVolumes();
-      return { space_reclaimed: res.SpaceReclaimed || 0, volumes_deleted: res.VolumesDeleted?.length || 0, VolumesDeleted: res.VolumesDeleted || [] };
-    } catch (e) { throw dockerError(e); }
+      // `all` removes every unused volume, including named ones, which is what
+      // the NAS cleanup action promises. Older daemons may reject the filter;
+      // the explicit unused sweep below still removes named unused volumes.
+      const res = await this.docker.pruneVolumes({ filters: JSON.stringify({ all: ['true'] }) }).catch(() => null);
+      if (res) {
+        deleted = res.VolumesDeleted || [];
+        reclaimed = res.SpaceReclaimed || 0;
+      }
+    } catch {}
+    try {
+      const [vols, cMap] = await Promise.all([this.docker.listVolumes(), this._volumeContainers()]);
+      for (const v of vols.Volumes || []) {
+        if (cMap.has(v.Name)) continue;
+        if (deleted.includes(v.Name)) continue;
+        try {
+          await this.docker.getVolume(v.Name).remove();
+          deleted.push(v.Name);
+        } catch {}
+      }
+    } catch (e) { if (!deleted.length) throw dockerError(e); }
+    return { space_reclaimed: reclaimed, volumes_deleted: deleted.length, VolumesDeleted: deleted };
   }
 
   // ------------------------------------------------------------------ compose
