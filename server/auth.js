@@ -49,23 +49,31 @@ export function tokenFromRequest(req) {
   return null;
 }
 
+export function isMachineToken(store, token) {
+  if (!token) return false;
+  const configured = process.env.DOCKWER_API_TOKEN ||
+    (() => {
+      const t = store.state.settings?.global_settings?.api_token;
+      return t && !['dockter', 'dockwer', 'api_token'].includes(String(t).toLowerCase()) ? String(t) : '';
+    })();
+  if (!configured) return false;
+  const a = Buffer.from(String(token));
+  const b = Buffer.from(configured);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export function isValidToken(store, token) {
+  return !!verifyToken(store, token) || isMachineToken(store, token);
+}
+
 export function authenticate(store) {
   return (req, res, next) => {
     const token = tokenFromRequest(req);
     // Machine-to-machine tokens for another DockWer instance acting as an
     // Agent node. Never accept the built-in placeholder value.
-    const configured = process.env.DOCKWER_API_TOKEN ||
-      (() => {
-        const t = store.state.settings?.global_settings?.api_token;
-        return t && !['dockter', 'dockwer', 'api_token'].includes(String(t).toLowerCase()) ? String(t) : '';
-      })();
-    if (token && configured) {
-      const a = Buffer.from(String(token));
-      const b = Buffer.from(configured);
-      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-        req.user = { username: 'dockwer-node', level: 'API', machine: true };
-        return next();
-      }
+    if (isMachineToken(store, token)) {
+      req.user = { username: 'dockwer-node', level: 'API', machine: true };
+      return next();
     }
     const payload = verifyToken(store, token);
     if (!payload) return res.status(401).json({ detail: 'Not authenticated', success: false, message: '未登录或登录已过期' });

@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawn } from 'node:child_process';
-import { verifyToken } from '../auth.js';
+import { isValidToken } from '../auth.js';
 import { tokenizeShell } from '../utils.js';
 
 function safeSend(ws, data) {
@@ -43,7 +43,7 @@ export function setupRealWebSockets(server, ctx) {
       /^\/api\/v1\/agents\/[^/]+\/(containers\/ws|compose\/ws)\//.test(pathname);
     if (!isWs) { socket.destroy(); return; }
     const token = url.searchParams.get('token');
-    if (!verifyToken(store, token)) {
+    if (!isValidToken(store, token)) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
