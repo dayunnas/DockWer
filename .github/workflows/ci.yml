@@ -102,6 +102,23 @@ jobs:
           DOCKWER_URL: http://127.0.0.1:9028
         run: node tests/real-docker.mjs
 
+      - name: Install Chromium for real-mode UI verification
+        run: node node_modules/playwright-core/cli.js install --with-deps chromium
+
+      - name: Run real-mode browser UI verification
+        env:
+          DOCKWER_URL: http://127.0.0.1:9028
+          DOCKWER_SCREENS: screens-real
+        run: node tests/ui-real.mjs
+
+      - name: Upload CI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dockwer-real-ui-screens
+          path: screens-real
+          if-no-files-found: ignore
+
       - name: Show DockWer container logs on failure
         if: failure()
         run: |
