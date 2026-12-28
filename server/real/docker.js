@@ -504,6 +504,13 @@ export class DockerRuntime extends EventEmitter {
     const resolved = await this.resolveContainer(idOrName);
     const b = body || {};
     const oldName = resolved.name;
+    const oldCard = (this.store.state.containers || []).find((c) => c.id === resolved.shortId || c.id === shortId(resolved.id) || c.name === oldName);
+    const savedMeta = {};
+    if (oldCard) {
+      for (const k of ['title', 'access_url', 'internal_url', 'show_on_homepage', 'priority', 'icon_url', 'group_id', 'group_name', 'open_in_new_tab', 'has_update']) {
+        savedMeta[k] = oldCard[k];
+      }
+    }
     const newName = b.container_name !== undefined ? String(b.container_name).trim() : (b.new_name !== undefined ? String(b.new_name).trim() : oldName);
     if (newName && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(newName)) throw Object.assign(new Error('容器名称格式不正确'), { statusCode: 400 });
     if (newName && newName !== oldName) {
@@ -539,9 +546,11 @@ export class DockerRuntime extends EventEmitter {
       await this.syncStore();
       const card = this.store.state.containers.find((c) => c.id === recreated.id || c.name === newName);
       if (card) {
+        for (const [k, v] of Object.entries(savedMeta)) if (v !== undefined) card[k] = v;
         const prevGroup = card.group_id;
         this.store.applyMetadata(card, b);
         if (b.group_id !== undefined && Number(prevGroup) !== Number(card.group_id)) card.priority = 1;
+        if (newName && newName !== oldName && card.title === oldName) card.title = newName;
       }
       if (newName && newName !== oldName) {
         for (const p of this.store.state.pinnedContainers || []) if (p.title === oldName) p.title = newName;
