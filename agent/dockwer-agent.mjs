@@ -90,7 +90,7 @@ async function listContainers() {
 }
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = decodeURIComponent(url.pathname);
+  const pathname = decodeURIComponent(url.pathname).replace(/^\/api\/v1(?=\/|$)/, '') || '/';
   if (pathname === '/health' || pathname === '/') return json(res, 200, { status: 'ok', service: 'dockwer-agent', version: VERSION });
   if (!auth(req, url)) return json(res, 401, { success: false, message: 'Unauthorized: invalid DockWer API token' });
   try {

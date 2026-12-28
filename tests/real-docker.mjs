@@ -432,4 +432,39 @@ await step('Groups, metadata, custom cards, pinned and settings parity', async (
   assert.equal(backup.buf.subarray(0, 2).toString(), 'PK');
 });
 
+if (process.env.DOCKWER_NODE_URL && process.env.DOCKWER_NODE_TOKEN) {
+  await step('Agent full remote node: token auth, HTTP proxy and WebSocket terminal proxy', async () => {
+    const created = await request('/agent_management', {
+      method: 'POST',
+      body: { name: `IT Node ${suffix}`, remote_address: process.env.DOCKWER_NODE_URL, token: process.env.DOCKWER_NODE_TOKEN, enabled: true, type: 'free' },
+      expect: 200,
+    });
+    assert.equal(created.body.success, true);
+    const agentId = created.body.data.id;
+    const list = await request('/agent_management', { expect: 200 });
+    const node = list.body.data.find((a) => a.id === agentId);
+    assert.ok(node);
+    assert.equal(node.online, true, `node should be online: ${JSON.stringify(node)}`);
+    const tested = await request(`/agent_management/${agentId}/test`, { method: 'POST', body: {}, expect: 200 });
+    assert.equal(tested.body.data.reachable, true);
+    assert.equal(tested.body.data.authenticated, true);
+    const stats = await request(`/agents/${agentId}/system/stats`, { expect: 200 });
+    assert.equal(stats.body.success, true);
+    assert.ok(stats.body.data.memory_total > 0);
+    const containers = await request(`/agents/${agentId}/containers/list?all=true`, { expect: 200 });
+    assert.equal(containers.body.success, true);
+    assert.ok(Array.isArray(containers.body.data));
+    const dashboard = await request(`/agents/${agentId}/system/settings/dashboard`, { expect: 200 });
+    assert.equal((dashboard.body.data || dashboard.body).page_max_width, 1280);
+    const term = await wsCollect(`/api/v1/agents/${agentId}/ssh/terminal?token=${encodeURIComponent(token)}&shell=${encodeURIComponent('/bin/sh')}`, {
+      closeAfter: 4500,
+      send: [{ delay: 700, text: 'echo NODE_WS_OK; exit\n' }],
+      closeOnText: 'NODE_WS_OK',
+    });
+    assert.ok(term.includes('NODE_WS_OK'), `remote agent terminal output: ${term.slice(0, 400)}`);
+    const del = await request(`/agent_management/${agentId}`, { method: 'DELETE', expect: 200 });
+    assert.equal(del.body.success, true);
+  });
+}
+
 console.log(`\n${results.filter((r) => r.ok).length}/${results.length} real-Docker steps passed`);

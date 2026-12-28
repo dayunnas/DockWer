@@ -1,4 +1,4 @@
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, WebSocket } from 'ws';
 import { spawn } from 'node:child_process';
 import { verifyToken } from '../auth.js';
 import { tokenizeShell } from '../utils.js';
@@ -119,8 +119,39 @@ async function attachExec(ws, resolved, shell) {
 async function handleConnection(ws, req, url, pathname, ctx, runtime) {
   const agentMatch = pathname.match(/^\/api\/v1\/agents\/([^/]+)(\/.*)?$/);
   if (agentMatch) {
-    safeSend(ws, `\r\n[错误] Agent 终端代理尚未连接到节点 ${decodeURIComponent(agentMatch[1])}\r\n`);
-    ws.close(1008, 'agent not connected');
+    const agentId = decodeURIComponent(agentMatch[1]);
+    const rest = agentMatch[2] || '/';
+    const agent = ctx.store.getAgent(agentId);
+    if (!agent || !agent.enabled) {
+      safeSend(ws, `\r\n[错误] Agent 不存在或已禁用: ${agentId}\r\n`);
+      ws.close(1008, 'agent unavailable');
+      return;
+    }
+    const params = new URLSearchParams(url.searchParams);
+    params.set('token', agent.token);
+    const remote = String(agent.remote_address || '').replace(/\/+$/, '').replace(/^http/i, 'ws');
+    const target = `${remote}/api/v1${rest}?${params.toString()}`;
+    let upstream;
+    try { upstream = new WebSocket(target, { handshakeTimeout: 8000 }); }
+    catch (e) { safeSend(ws, `\r\n[错误] 无法连接 Agent: ${e.message}\r\n`); ws.close(1011, 'agent connect failed'); return; }
+    const queued = [];
+    upstream.on('open', () => {
+      for (const item of queued.splice(0)) { try { upstream.send(item.data, { binary: item.isBinary }); } catch {} }
+    });
+    upstream.on('message', (data, isBinary) => safeSend(ws, isBinary ? data : data.toString('utf8')));
+    upstream.on('close', (code, reason) => {
+      try { ws.close(code && code !== 1006 ? code : 1000, String(reason || '').slice(0, 120) || 'agent closed'); } catch {}
+    });
+    upstream.on('error', (err) => {
+      safeSend(ws, `\r\n[错误] Agent WebSocket 连接失败: ${err.message}\r\n`);
+      try { ws.close(1011, 'agent error'); } catch {}
+    });
+    ws.on('message', (data, isBinary) => {
+      if (upstream.readyState === WebSocket.OPEN) { try { upstream.send(data, { binary: isBinary }); } catch {} }
+      else if (upstream.readyState === WebSocket.CONNECTING) queued.push({ data, isBinary });
+    });
+    ws.on('close', () => { try { upstream.close(); } catch {} });
+    ws.on('error', () => { try { upstream.close(); } catch {} });
     return;
   }
 

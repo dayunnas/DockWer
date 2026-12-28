@@ -79,7 +79,7 @@ jobs:
         run: |
           rm -rf /tmp/dockwer-ci-data && mkdir -p /tmp/dockwer-ci-data
           docker run -d --name dockwer-ci-app \
-            -p 9028:9028 \
+            --network host \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v /tmp/dockwer-ci-data:/app/data \
             -e DOCKWER_RUNTIME=real \
@@ -97,9 +97,35 @@ jobs:
           docker logs dockwer-ci-app
           exit 1
 
+      - name: Start a second DockWer as a full remote Agent node
+        run: |
+          rm -rf /tmp/dockwer-ci-node-data && mkdir -p /tmp/dockwer-ci-node-data
+          docker run -d --name dockwer-ci-node \
+            --network host \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v /tmp/dockwer-ci-node-data:/app/data \
+            -e DOCKWER_PORT=9029 \
+            -e DOCKWER_RUNTIME=real \
+            -e DOCKWER_SELF_CONTAINER=dockwer-ci-node \
+            -e DOCKWER_STACK_DIR=/opt/compose \
+            -e DOCKWER_FILE_ROOT=/app \
+            -e DOCKWER_API_TOKEN=it-node-token-0123456789 \
+            dockwer-ci:latest
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:9029/api/v1/system/theme >/dev/null; then
+              echo "Remote DockWer node is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs dockwer-ci-node
+          exit 1
+
       - name: Run real-Docker integration suite
         env:
           DOCKWER_URL: http://127.0.0.1:9028
+          DOCKWER_NODE_URL: http://127.0.0.1:9029
+          DOCKWER_NODE_TOKEN: it-node-token-0123456789
         run: node tests/real-docker.mjs
 
       - name: Install Chromium for real-mode UI verification
@@ -124,10 +150,12 @@ jobs:
         run: |
           docker ps -a
           docker logs dockwer-ci-app || true
+          docker logs dockwer-ci-node || true
 
       - name: Cleanup
         if: always()
         run: |
           docker rm -f dockwer-ci-app || true
+          docker rm -f dockwer-ci-node || true
           docker rm -f $(docker ps -aq --filter "name=it-" --filter "name=itcompose-" --filter "name=itbatch-") 2>/dev/null || true
           docker network rm $(docker network ls -q --filter "name=itnet") 2>/dev/null || true

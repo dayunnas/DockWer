@@ -91,7 +91,9 @@ export function createApp(options = {}) {
           headers['Content-Type'] = 'application/json';
           body = JSON.stringify(req.body ?? {});
         }
-        const url = String(agent.remote_address).replace(/\/+$/, '') + req.url;
+        // Forward to the remote DockWer-compatible API. The bundled lightweight
+        // agent also accepts the /api/v1 prefix for its basic endpoints.
+        const url = String(agent.remote_address).replace(/\/+$/, '') + '/api/v1' + req.url;
         const r = await fetch(url, { method: req.method, headers, body, signal: AbortSignal.timeout(30000) });
         const buf = Buffer.from(await r.arrayBuffer());
         res.status(r.status);

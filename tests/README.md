@@ -16,50 +16,48 @@ $env:DOCKWER_URL = "http://127.0.0.1:9030"
 
 ## 自动化测试
 
-### 1. 后端 API / SSE / WebSocket
+### 1. 演示模式后端 API / SSE / WebSocket
 
 ```bash
+DOCKWER_RUNTIME=demo npm start
 npm test
 ```
 
-`tests/api.test.mjs` 使用 Node 内置 `assert` 与 `fetch`，WebSocket 使用项目依赖 `ws`，覆盖 25 组：
+`tests/api.test.mjs` 覆盖 25 组接口：登录、用户、仪表盘导航、分组、自定义卡片、容器列表 / 详情 / 统计 / 启停 / 设置 / 元数据 / 更新任务 / Docker Run / 转 Compose、Compose 项目 CRUD / 环境变量替换 / 启停任务 / 备份、镜像拉取与清理、网络与卷 CRUD、Agent CRUD、图标与背景、文件管理沙箱、Docker / 通知 / 搜索设置、系统统计、日志 SSE、备份恢复与 WebSocket。
 
-- 登录、用户、主题、公共设置
-- 仪表盘导航、分组、自定义卡片
-- 容器列表 / 详情 / 统计 / 启停 / 设置 / 元数据 / 更新任务 / Docker Run / 转 Compose / 批量删除
-- Compose 列表 / 详情 / 公共变量 / 替换预览 / 创建 / 编辑 / 图标 / 启停重启任务 / 批量 / 删除 / 备份
-- 镜像拉取 / 清理；网络创建与删除；卷创建与清理
-- Agent CRUD / 测试 / 排序 / 流量 / 系统统计 / 更新任务
-- 图标上传、URL 下载、网页抓取、匹配、删除
-- 背景列表、上传、切换、删除、恢复
-- 文件管理设置、默认目录、收藏夹、目录与文件读写、上传、复制、下载、ZIP 批量下载、越界防护
-- Docker 设置、通知设置、搜索设置、网络配置
-- 系统统计 / IP / 延迟 / 重启
-- 系统日志 SSE、清空日志、备份与恢复
-- 容器日志、容器终端、Compose 日志、Agent 终端 4 类 WebSocket
-
-测试会修改演示数据（创建并删除临时资源、切换容器镜像、清空日志、恢复备份等）。如需恢复到初始演示数据，停止服务后删除 `data/state.json` 并重新启动即可。
-
-### 2. 浏览器冒烟与逐页遍历
+### 2. 真实 Docker 集成
 
 ```bash
-node tests/ui-smoke.mjs     # 登录页 + 导航页
-node tests/ui-pages.mjs     # 17 个模块逐页截图
+# 在 Linux 或 Docker 容器中，确保可访问 /var/run/docker.sock
+DOCKWER_RUNTIME=real DOCKWER_STACK_DIR=/tmp/dockwer-stacks npm start
+DOCKWER_URL=http://127.0.0.1:9028 node tests/real-docker.mjs
 ```
 
-脚本使用 `playwright-core` 调用系统安装的 Microsoft Edge（路径在脚本顶部可按需调整）。截图输出到 `screens/` 与 `screens/pages/`。
+`tests/real-docker.mjs` 覆盖 14 组真实操作：
 
-## 手工验收清单
+- 登录与真实系统统计
+- Docker Run 创建真实容器、任务查询、SSE、容器 stats、to-compose
+- 容器日志 WebSocket、exec TTY WebSocket
+- 容器 start / stop / restart、by-name action
+- 容器元数据设置、真实重建（环境变量、重启策略与元数据保留）
+- 容器镜像更新任务与删除
+- 从 spec 创建容器、批量停止与删除
+- Compose 创建、环境变量替换预览 / 执行、配置、图标、启动、日志、停止、删除
+- Compose 批量启动 / 停止 / 删除、备份 ZIP
+- 镜像拉取 / 列表 / 批量删除 / prune
+- 网络创建 / 列表 / 详情 / 删除 / 批量删除
+- 卷创建 / 列表 / 详情 / 删除 / prune
+- 文件管理真实上传 / 读取 / 写入 / 重命名 / 下载 / 批量 ZIP / 复制 / 删除
+- 分组、元数据、自定义卡片、置顶、设置与系统备份
 
-| 模块 | 建议验证 |
-| --- | --- |
-| 登录 | 错误密码提示错误；`admin/password` 登录成功 |
-| 导航页 | 卡片按分组显示；打开/关闭分组；右上角齿轮打开设置抽屉并保存；搜索框可用 |
-| 容器 | 点击 Jellyfin 打开详情；切换 7 个标签页；日志有实时滚动；终端内输入 `whoami`；启用选择模式批量停止 / 启动；Docker Run 创建容器 |
-| Compose | 点击 media-stack 查看 Containers / 日志 / YAML / 环境变量；工具栏“一键替换环境变量”全选后预览；启动 / 停止项目查看任务日志 |
-| Agent | 点击节点终端图标输入 `whoami`；测试连接；查看流量图；编辑套餐与启用开关 |
-| 文件 | 进入 documents，点击 welcome.md 打开编辑器；上传文件；新建目录；复制 / 移动；批量下载 ZIP |
-| 图标 | 上传图标；通过 URL 下载；点击“一键匹配”预览；批量删除 |
-| 资源 | 镜像拉取 alpine；创建网络；创建卷；清理未使用卷 |
-| 系统 | 账号设置上传头像；修改用户名 / 密码；备份下载；日志页面实时日志 SSE；通知设置保存 |
-| 官网 / 文档 | 访问 `/home` 与 `/docs`，检查图片、图标与文档锚点 |
+GitHub Actions `ci.yml` 的 `docker-integration` job 会构建 Docker 镜像，挂载真实 Docker socket 启动 DockWer，然后执行上述全部测试。
+
+### 3. 真实模式浏览器逐页验证
+
+```bash
+node tests/ui-real.mjs
+```
+
+脚本使用 `playwright-core` 启动 Chromium（CI 中通过 `playwright-core/cli.js install --with-deps chromium` 安装），登录后访问 17 个路由并截图到 `screens-real/`，检查页面错误、控制台错误、4xx / 5xx 请求与页面文本。GitHub Actions 会同时上传截图 artifact `dockwer-real-ui-screens`。
+
+演示模式仍可使用本地 Edge 运行 `tests/ui-smoke.mjs` 与 `tests/ui-pages.mjs`。
