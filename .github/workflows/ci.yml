@@ -31,8 +31,10 @@ jobs:
           git diff --exit-code -- site/docs.html
 
       - name: Start DockWer
+        env:
+          DOCKWER_RUNTIME: demo
         run: |
-          node server/index.js > /tmp/dockwer.log 2>&1 &
+          DOCKWER_RUNTIME=demo node server/index.js > /tmp/dockwer.log 2>&1 &
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:9028/api/v1/system/theme >/dev/null; then
               echo "DockWer is ready"
@@ -50,3 +52,65 @@ jobs:
       - name: Show server log on failure
         if: failure()
         run: cat /tmp/dockwer.log
+
+  docker-integration:
+    name: Real Docker integration (socket + CLI + Compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install test dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build DockWer Docker image
+        run: docker build -t dockwer-ci:latest .
+
+      - name: Verify Docker CLI and Compose plugin inside image
+        run: |
+          docker run --rm --entrypoint sh dockwer-ci:latest -c "docker --version && docker compose version"
+
+      - name: Start DockWer with the real Docker socket
+        run: |
+          rm -rf /tmp/dockwer-ci-data && mkdir -p /tmp/dockwer-ci-data
+          docker run -d --name dockwer-ci-app \
+            -p 9028:9028 \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v /tmp/dockwer-ci-data:/app/data \
+            -e DOCKWER_RUNTIME=real \
+            -e DOCKWER_SELF_CONTAINER=dockwer-ci-app \
+            -e DOCKWER_STACK_DIR=/opt/compose \
+            -e DOCKWER_FILE_ROOT=/app \
+            dockwer-ci:latest
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:9028/api/v1/system/theme >/dev/null; then
+              echo "DockWer real runtime is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs dockwer-ci-app
+          exit 1
+
+      - name: Run real-Docker integration suite
+        env:
+          DOCKWER_URL: http://127.0.0.1:9028
+        run: node tests/real-docker.mjs
+
+      - name: Show DockWer container logs on failure
+        if: failure()
+        run: |
+          docker ps -a
+          docker logs dockwer-ci-app || true
+
+      - name: Cleanup
+        if: always()
+        run: |
+          docker rm -f dockwer-ci-app || true
+          docker rm -f $(docker ps -aq --filter "name=it-" --filter "name=itcompose-" --filter "name=itbatch-") 2>/dev/null || true
+          docker network rm $(docker network ls -q --filter "name=itnet") 2>/dev/null || true

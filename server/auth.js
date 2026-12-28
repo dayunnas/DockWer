@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { sha256 } from './utils.js';
 
 const secretFile = (store) => store.state.jwt_secret;
@@ -59,9 +60,14 @@ export function authenticate(store) {
 }
 
 export function checkPassword(store, password) {
-  return sha256(password) === store.state.auth.password_hash;
+  const stored = String(store.state.auth.password_hash || '');
+  if (/^\$2[aby]\$/.test(stored)) {
+    try { return bcrypt.compareSync(String(password), stored); } catch { return false; }
+  }
+  // Backward compatible with states created by DockWer 1.0.0 (sha256).
+  return sha256(password) === stored;
 }
 
 export function setPassword(store, password) {
-  store.state.auth.password_hash = sha256(password);
+  store.state.auth.password_hash = bcrypt.hashSync(String(password), 10);
 }

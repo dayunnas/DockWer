@@ -13,6 +13,14 @@ import { registerAgentRoutes } from './routes/agents.js';
 import { registerFileRoutes } from './routes/files.js';
 import { setupWebSockets } from './ws.js';
 import { ensureDir } from './utils.js';
+import { RealTaskManager } from './real/tasks.js';
+import { DockerRuntime } from './real/docker.js';
+import { RealSystemStats } from './real/system.js';
+import { initializeRealState } from './real/defaults.js';
+import { registerRealDockerRoutes } from './real/routes-docker.js';
+import { registerRealAgentRoutes } from './real/routes-agents.js';
+import { registerRealFileRoutes } from './real/routes-files.js';
+import { setupRealWebSockets } from './real/ws.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,16 +39,30 @@ export function createApp(options = {}) {
   ensureDir(path.join(dataDir, 'files'));
   ensureDir(path.join(dataDir, 'logs'));
 
+  const requestedRuntime = options.runtime || process.env.DOCKWER_RUNTIME || 'auto';
+  const real = requestedRuntime === 'real' ||
+    (requestedRuntime === 'auto' && (!!process.env.DOCKER_HOST || fs.existsSync(process.env.DOCKER_SOCKET || '/var/run/docker.sock')));
   const store = new AppStore(rootDir, dataDir);
   ensureSecret(store);
-  const tasks = new TaskManager();
+  const tasks = real ? new RealTaskManager() : new TaskManager();
   const ctx = {
     store, tasks, dataDir, rootDir,
+    runtimeMode: real ? 'real' : 'demo',
     iconsDir: path.join(dataDir, 'icons'),
     backgroundsDir: path.join(dataDir, 'backgrounds'),
     uploadsDir: path.join(dataDir, 'uploads'),
     upload,
   };
+  if (real) {
+    const fileRoot = path.resolve(process.env.DOCKWER_FILE_ROOT || rootDir);
+    initializeRealState(store, { fileRoot });
+    const systemStats = new RealSystemStats(fileRoot);
+    store.systemStats = () => systemStats.stats();
+    const runtime = new DockerRuntime(ctx);
+    ctx.runtime = runtime;
+    ctx.systemStats = systemStats;
+    ctx.fileRoot = fileRoot;
+  }
 
   const app = express();
   app.disable('x-powered-by');
@@ -50,25 +72,43 @@ export function createApp(options = {}) {
 
   registerPublicRoutes(app, ctx);
 
-  // When an Agent node is selected, the web client prefixes API calls with
-  // /agents/:id. In the local runtime these calls are transparently served
-  // by the same demo datasets (system stats keep their dedicated handler).
-  app.use('/api/v1', (req, res, next) => {
-    const match = req.path.match(/^\/agents\/[^/]+(\/.*)?$/);
-    if (match && match[1] && !match[1].startsWith('/system/stats') && !match[1].startsWith('/ssh/')) {
-      req.url = match[1] + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
-    }
-    next();
-  });
-
   // Everything under /api/v1 beyond the public auth/theme/static routes needs a token.
   app.use('/api/v1', authenticate(store));
 
   const api = express.Router();
   registerCoreRoutes(api, ctx);
-  registerDockerRoutes(api, ctx);
-  registerAgentRoutes(api, ctx);
-  registerFileRoutes(api, ctx);
+  if (real) {
+    // Agent-scoped HTTP calls are forwarded to the real remote Agent endpoint.
+    app.use('/api/v1/agents/:id', (req, res, next) => {
+      Promise.resolve().then(async () => {
+        const agent = store.getAgent(req.params.id);
+        if (!agent) return res.status(404).json({ success: false, message: 'Agent 不存在' });
+        if (!agent.enabled) return res.status(503).json({ success: false, message: 'Agent 已禁用或离线' });
+        if (req.path === '/ssh/terminal') return res.status(400).json({ success: false, message: '终端请使用 WebSocket 连接' });
+        const headers = { Authorization: `Bearer ${agent.token}`, 'X-API-Token': agent.token };
+        let body;
+        if (!['GET', 'HEAD'].includes(req.method)) {
+          headers['Content-Type'] = 'application/json';
+          body = JSON.stringify(req.body ?? {});
+        }
+        const url = String(agent.remote_address).replace(/\/+$/, '') + req.url;
+        const r = await fetch(url, { method: req.method, headers, body, signal: AbortSignal.timeout(30000) });
+        const buf = Buffer.from(await r.arrayBuffer());
+        res.status(r.status);
+        res.setHeader('Content-Type', r.headers.get('content-type') || 'application/json');
+        res.send(buf);
+      }).catch((e) => {
+        if (!res.headersSent) res.status(502).json({ success: false, message: `无法连接 Agent: ${e.message}` });
+      });
+    });
+    registerRealDockerRoutes(api, ctx);
+    registerRealAgentRoutes(api, ctx);
+    registerRealFileRoutes(api, ctx);
+  } else {
+    registerDockerRoutes(api, ctx);
+    registerAgentRoutes(api, ctx);
+    registerFileRoutes(api, ctx);
+  }
   app.use('/api/v1', api);
 
   app.use('/api', (req, res) => res.status(404).json({ success: false, message: '接口不存在', detail: 'Not Found' }));
@@ -108,17 +148,17 @@ export function createApp(options = {}) {
     res.status(status).json({ success: false, message: err?.message || '服务器内部错误', detail: err?.message || 'Internal Server Error' });
   });
 
-  return { app, store, tasks, ctx };
+  return { app, store, tasks, ctx, real };
 }
 
 export function startServer(options = {}) {
   const port = Number(options.port || process.env.DOCKWER_PORT || 9028);
   const host = options.host || process.env.DOCKWER_HOST || '0.0.0.0';
-  const { app, store, tasks, ctx } = createApp(options);
+  const { app, store, tasks, ctx, real } = createApp(options);
   const server = http.createServer(app);
-  setupWebSockets(server, ctx);
+  if (real) setupRealWebSockets(server, ctx); else setupWebSockets(server, ctx);
   server.listen(port, host, () => {
-    const line = `DockWer 已启动: http://localhost:${port}  (模式: demo${options.quiet ? '' : ', 数据目录: ' + ctx.dataDir})`;
+    const line = `DockWer 已启动: http://localhost:${port}  (模式: ${real ? 'real' : 'demo'}${options.quiet ? '' : ', 数据目录: ' + ctx.dataDir})`;
     console.log(line);
     if (!store.state._startupLogged) {
       store.log('INFO', line);

@@ -127,7 +127,11 @@ export function registerCoreRoutes(router, ctx) {
 
   // ============================== User ==============================
   router.get('/user/info', wrap((req, res) => {
-    ok(res, { username: store.state.auth.username, level: store.state.auth.level || 'Professional', is_admin: true });
+    ok(res, {
+      avatar: store.state.auth.avatar_path ? '/api/v1/user/avatar' : '',
+      id: 1, level: store.state.auth.level || 'Professional',
+      username: store.state.auth.username, is_admin: true,
+    });
   }));
   router.put('/user/info', wrap((req, res) => {
     const b = req.body || {};
@@ -180,14 +184,14 @@ export function registerCoreRoutes(router, ctx) {
     store.state.groups.push(group);
     store.log('INFO', `创建分组 ${name}`);
     store.save();
-    ok(res, group, { message: '分组创建成功' });
+    ok(res, group, { message: '创建分组成功' });
   }));
   router.put('/groups/:id', wrap((req, res) => {
     const g = store.getGroup(req.params.id);
     if (!g) return fail(res, 404, '分组不存在');
     const b = req.body || {};
     const oldName = g.group_name;
-    const newName = String(b.new_name ?? g.group_name).trim();
+    const newName = String(b.new_name ?? b.group_name ?? b.name ?? g.group_name).trim();
     if (!newName) return fail(res, 400, '分组名称不能为空');
     if (store.state.groups.some((x) => x.id !== g.id && x.group_name === newName)) return fail(res, 409, '分组名称已存在');
     g.group_name = newName;
@@ -198,7 +202,7 @@ export function registerCoreRoutes(router, ctx) {
       for (const c of [...store.state.containers, ...store.state.customCards]) if (c.group_id === g.id) c.group_name = newName;
     }
     store.save();
-    ok(res, g, { message: '分组更新成功' });
+    ok(res, g, { message: '更新分组成功' });
   }));
   router.delete('/groups/:id', wrap((req, res) => {
     const g = store.getGroup(req.params.id);
@@ -210,7 +214,7 @@ export function registerCoreRoutes(router, ctx) {
     }
     store.state.groups = store.state.groups.filter((x) => x.id !== g.id);
     store.save();
-    ok(res, null, { message: '分组删除成功' });
+    ok(res, null, { message: '删除分组成功' });
   }));
   router.post('/groups/priorities/batch', wrap((req, res) => {
     const updates = Array.isArray(req.body?.updates) ? req.body.updates : [];
@@ -223,12 +227,14 @@ export function registerCoreRoutes(router, ctx) {
   }));
 
   // ============================== Metadata & dashboard cards ==============================
-  router.get('/metadata/list', wrap((req, res) => {
+  router.get('/metadata/list', wrap(async (req, res) => {
+    if (ctx.runtime) await ctx.runtime.syncStore().catch(() => {});
     let items = store.allMetadata();
     if (String(req.query.all) === 'false') items = items.filter((x) => x.show_on_homepage !== false);
     ok(res, items);
   }));
-  router.post('/metadata/batch', wrap((req, res) => {
+  router.post('/metadata/batch', wrap(async (req, res) => {
+    if (ctx.runtime) await ctx.runtime.syncStore().catch(() => {});
     const updates = Array.isArray(req.body?.updates) ? req.body.updates : [];
     const success = [], failed = [];
     for (const u of updates) {
@@ -236,12 +242,13 @@ export function registerCoreRoutes(router, ctx) {
       const target = store.state.containers.find((c) => c.id === id || c.name === id) || store.state.customCards.find((c) => c.id === id);
       if (!target) { failed.push({ container_id: id, error: '目标不存在' }); continue; }
       store.applyMetadata(target, u.settings || {});
-      success.push(id);
+      success.push({ container_id: id });
     }
     store.save();
-    ok(res, { success, failed });
+    res.json({ data: { success, failed }, message: `成功更新 ${success.length} 个项目的设置`, success: true });
   }));
-  router.get('/dashboard/navigation', wrap((req, res) => {
+  router.get('/dashboard/navigation', wrap(async (req, res) => {
+    if (ctx.runtime) await ctx.runtime.syncStore().catch(() => {});
     const includeHidden = ['true', '1'].includes(String(req.query.include_hidden));
     const groups = store.state.groups.filter((g) => includeHidden || !g.hidden).sort((a, b) => a.priority - b.priority);
     const hiddenGroupIds = new Set(store.state.groups.filter((g) => g.hidden).map((g) => g.id));
@@ -254,35 +261,38 @@ export function registerCoreRoutes(router, ctx) {
   }));
   router.post('/dashboard_cards/create', wrap((req, res) => {
     const b = req.body || {};
-    if (!b.title || !String(b.title).trim()) return fail(res, 400, '请填写卡片标题');
+    const title = String(b.title ?? b.name ?? '').trim();
+    if (!title) return fail(res, 400, '请填写卡片标题');
     if (!b.access_url || !/^https?:\/\//i.test(String(b.access_url))) return fail(res, 400, '访问地址必须以 http:// 或 https:// 开头');
-    const id = `custom_${uid(4)}`;
+    const id = b.id && typeof b.id === 'string' ? b.id : `custom_${uid(16)}`;
     const card = {
-      id, card_type: 'custom_card', name: String(b.title).trim(), title: String(b.title).trim(),
-      access_url: '', internal_url: '', icon_url: '', show_on_homepage: true, open_in_new_tab: true,
-      group_id: null, group_name: '', priority: 1, created: nowISO(), status: 'online',
+      id, card_type: 'custom_card', name: title, title,
+      access_url: '', internal_url: '', icon_url: '', icon_type: b.icon_type || '', icon_value: b.icon_value || '',
+      show_on_homepage: b.show_on_homepage !== false, open_in_new_tab: b.open_in_new_tab !== false,
+      group_id: null, group_name: '', priority: b.priority ?? 1, created: nowISO(), status: 'online',
     };
     store.applyMetadata(card, { ...b, priority: b.priority ?? 1 });
     store.state.customCards.push(card);
     store.log('INFO', `添加自定义卡片 ${card.title}`);
     store.save();
-    ok(res, card, { message: '卡片创建成功' });
+    ok(res, card, { message: '创建卡片成功' });
   }));
   router.post('/dashboard_cards/update/:id', wrap((req, res) => {
     const card = store.state.customCards.find((c) => c.id === req.params.id);
     if (!card) return fail(res, 404, '卡片不存在');
     const b = req.body || {};
-    if (b.title !== undefined) { card.title = b.title; card.name = b.title; }
+    if (b.title !== undefined || b.name !== undefined) { card.title = String(b.title ?? b.name); card.name = card.title; }
+    if (b.icon_type !== undefined) { card.icon_type = b.icon_type || ''; card.icon_value = b.icon_value || ''; }
     store.applyMetadata(card, b);
     store.save();
-    ok(res, card, { message: '卡片保存成功' });
+    ok(res, card, { message: '更新卡片成功' });
   }));
   router.post('/dashboard_cards/delete/:id', wrap((req, res) => {
     const exists = store.state.customCards.some((c) => c.id === req.params.id);
     if (!exists) return fail(res, 404, '卡片不存在');
     store.state.customCards = store.state.customCards.filter((c) => c.id !== req.params.id);
     store.save();
-    ok(res, null, { message: '卡片已删除' });
+    ok(res, null, { message: '删除卡片成功' });
   }));
 
   // ============================== Pinned ==============================
@@ -311,47 +321,109 @@ export function registerCoreRoutes(router, ctx) {
 
   // ============================== Dashboard misc ==============================
   router.get('/system/stats', wrap((req, res) => res.json(store.systemStats())));
-  router.get('/ip', (req, res) => {
+  router.get('/ip', wrap(async (req, res) => {
     const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    const clientIp = forwarded || req.socket.remoteAddress?.replace(/^::ffff:/, '') || '127.0.0.1';
-    res.json({
-      success: true, ip: '203.0.113.28', location: 'DockWer 本地演示网络', source: 'demo',
-      clientIp, clientIpSource: forwarded ? 'header' : 'socket', clientIpHeader: forwarded ? 'x-forwarded-for' : '',
-    });
-  });
-  router.get('/ping', async (req, res) => {
-    const target = String(req.query.target || '223.5.5.5');
-    let latency = '18ms';
-    if (net.isIP(target)) {
-      const start = performance.now();
-      try { await Promise.race([dns.lookup(target), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500))]); latency = `${Math.max(1, Math.round(performance.now() - start))}ms`; }
-      catch { latency = 'Timeout'; }
+    const clientIp = forwarded || req.headers['x-real-ip'] || req.socket.remoteAddress?.replace(/^::ffff:/, '') || '127.0.0.1';
+    const debugHeaders = {
+      'cf-connecting-ip': req.headers['cf-connecting-ip'] || '',
+      forwarded: req.headers.forwarded || '',
+      remoteAddress: req.socket.remoteAddress || '',
+      'x-client-ip': req.headers['x-client-ip'] || '',
+      'x-forwarded-for': req.headers['x-forwarded-for'] || '',
+      'x-real-ip': req.headers['x-real-ip'] || '',
+    };
+    let data = null;
+    if (ctx.runtime) {
+      try {
+        const r = await fetch('https://ipinfo.io/json', { signal: AbortSignal.timeout(2500), headers: { 'User-Agent': 'DockWer/1.0' } });
+        if (r.ok) data = await r.json();
+      } catch {}
     }
-    res.json({ success: latency !== 'Timeout' && latency !== 'Error', latency, target });
+    res.json({
+      success: true,
+      ip: data?.ip || (ctx.runtime
+        ? (net.isIP(clientIp) && !/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(clientIp) ? clientIp : '')
+        : '203.0.113.28'),
+      location: data ? [data.country, data.region, data.city].filter(Boolean).join(' ') : (ctx.runtime ? '本地网络' : 'DockWer 本地演示网络'),
+      source: data ? 'ipinfo' : (ctx.runtime ? 'local' : 'demo'),
+      clientIp, clientIpSource: forwarded ? 'header' : 'socket', clientIpHeader: forwarded ? 'x-forwarded-for' : '',
+      debugHeaders,
+    });
+  }));
+  router.get('/ping', async (req, res) => {
+    const target = String(req.query.target || '223.5.5.5').replace(/^https?:\/\//, '').split('/')[0];
+    let host = target, port = Number(req.query.port || 0);
+    const m = target.match(/^\[?([^\]]+?)\]?:(\d+)$/);
+    if (m) { host = m[1]; port = Number(m[2]); }
+    const tryPort = (p) => new Promise((resolve) => {
+      const start = performance.now();
+      const sock = new net.Socket();
+      let done = false;
+      const finish = (ok) => {
+        if (done) return; done = true;
+        try { sock.destroy(); } catch {}
+        resolve({ ok, ms: Math.max(1, Math.round(performance.now() - start)) });
+      };
+      sock.setTimeout(1800, () => finish(false));
+      sock.once('error', () => finish(false));
+      sock.once('connect', () => finish(true));
+      sock.connect(p, host);
+    });
+    let result = { ok: false, ms: 0 };
+    if (ctx.runtime) {
+      if (port) result = await tryPort(port);
+      else { result = await tryPort(80); if (!result.ok) result = await tryPort(443); }
+      res.json({ success: result.ok, latency: result.ok ? `${result.ms}ms` : 'Timeout', target });
+    } else {
+      let latency = '18ms';
+      if (net.isIP(target)) {
+        const start = performance.now();
+        try { await Promise.race([dns.lookup(target), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500))]); latency = `${Math.max(1, Math.round(performance.now() - start))}ms`; }
+        catch { latency = 'Timeout'; }
+      }
+      res.json({ success: latency !== 'Timeout' && latency !== 'Error', latency, target });
+    }
   });
-  router.get('/ip/geolocation', (req, res) => {
-    const ip = String(req.query.ip || '');
+  router.get('/ip/geolocation', wrap(async (req, res) => {
+    const ip = String(req.query.ip || '').trim();
+    if (ctx.runtime) {
+      try {
+        const r = await fetch(`https://ipinfo.io/${encodeURIComponent(ip)}/json`, { signal: AbortSignal.timeout(3000), headers: { 'User-Agent': 'DockWer/1.0' } });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = await r.json();
+        if (j.bogon || (!j.ip && !j.country)) throw new Error('not found');
+        return res.json({ data: { status: 'success', countryCode: j.country || '', query: j.ip || ip, city: j.city || '', region: j.region || '', country: j.country || '' }, message: '', success: true });
+      } catch (e) {
+        return res.json({ data: { status: 'fail' }, message: '', success: false });
+      }
+    }
     const countryCode = ip.startsWith('192.168.') || ip.startsWith('10.') || ip.startsWith('127.') || ip === 'localhost' ? 'CN' : (ip.startsWith('8.8.') ? 'US' : 'CN');
     res.json({ status: 'success', countryCode, query: ip });
-  });
-  router.get('/search_engines/settings', wrap((req, res) => res.json(store.state.settings.search_engines)));
+  }));
+  router.get('/search_engines/settings', wrap((req, res) => {
+    res.json(store.state.settings.search_engines_settings || store.state.settings.search_engines || {});
+  }));
   router.post('/search_engines/settings', wrap((req, res) => {
     const b = req.body || {};
-    store.state.settings.search_engines = {
+    const merged = {
       search_open_in_new_tab: b.search_open_in_new_tab ?? true,
       show_search_box: b.show_search_box ?? true,
       show_search_box_in_mobile: b.show_search_box_in_mobile ?? true,
       default_search_engine_id: b.default_search_engine_id || '',
       search_engines: Array.isArray(b.search_engines) ? b.search_engines : store.state.settings.search_engines.search_engines,
     };
+    store.state.settings.search_engines_settings = merged;
+    store.state.settings.search_engines = merged;
     store.save();
-    res.json({ success: true, ...store.state.settings.search_engines });
+    res.json({ message: '更新成功', success: true });
   }));
   router.put('/search_engines/settings', wrap((req, res) => {
     const b = req.body || {};
-    store.state.settings.search_engines = { ...store.state.settings.search_engines, ...b };
+    const merged = { ...(store.state.settings.search_engines_settings || store.state.settings.search_engines || {}), ...b };
+    store.state.settings.search_engines_settings = merged;
+    store.state.settings.search_engines = merged;
     store.save();
-    res.json({ success: true, ...store.state.settings.search_engines });
+    res.json({ message: '更新成功', success: true });
   }));
 
   // ============================== Generic settings/config ==============================
@@ -383,17 +455,60 @@ export function registerCoreRoutes(router, ctx) {
   });
 
   // ============================== Telegram / bot notifications ==============================
-  router.post('/system/telegram_test', wrap((req, res) => {
-    const token = req.body?.bot_token || store.state.settings.notify_config?.telegram?.bot_token;
+  async function sendTelegram(token, chatId, text) {
+    if (!token || !chatId) throw new Error('请先填写 Bot Token 与 Chat ID');
+    const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text }),
+      signal: AbortSignal.timeout(8000),
+    });
+    let j = null;
+    try { j = await r.json(); } catch {}
+    if (!r.ok || j?.ok === false) throw new Error(j?.description || `Telegram API 返回 HTTP ${r.status}`);
+    return j;
+  }
+  router.post('/system/telegram_test', wrap(async (req, res) => {
+    const tg = store.state.settings.notify_config?.telegram || {};
+    const token = req.body?.bot_token || tg.bot_token;
+    const chatId = req.body?.chat_id || tg.chat_id;
     if (!token) return fail(res, 400, '请先填写 Bot Token');
-    ok(res, null, { message: '测试消息已提交（演示模式）' });
+    if (!ctx.runtime) return ok(res, null, { message: '测试消息已提交（演示模式）' });
+    if (!chatId) return fail(res, 400, '请先填写 Chat ID');
+    try {
+      await sendTelegram(token, chatId, `DockWer 测试消息 · ${new Date().toLocaleString('zh-CN', { hour12: false })}`);
+      ok(res, null, { message: '测试消息发送成功' });
+    } catch (e) {
+      const status = /api\.telegram\.org|fetch failed|timeout/i.test(e.message) ? 502 : 400;
+      fail(res, status, `Telegram 测试失败: ${e.message}`);
+    }
   }));
-  router.post('/docker-bot/run-update-notification', wrap((req, res) => ok(res, { checked: store.state.containers.filter((c) => c.has_update).length }, { message: '更新检查完成' })));
-  router.post('/docker-bot/run-auto-update', wrap((req, res) => {
+  router.post('/docker-bot/run-update-notification', wrap(async (req, res) => {
+    if (ctx.runtime) await ctx.runtime.syncStore().catch(() => {});
     const targets = store.state.containers.filter((c) => c.has_update);
-    for (const c of targets) { c.image = c.image.replace(/10\.10\.3/g, '10.10.4').replace(/v1\.123\.0/g, 'v1.124.0'); c.has_update = false; }
-    store.save();
-    ok(res, { updated: targets.length }, { message: `已处理 ${targets.length} 个容器更新` });
+    const tg = store.state.settings.notify_config?.telegram || {};
+    let sent = false, notifyError = null;
+    if (targets.length && tg.switch && tg.bot_token && tg.chat_id) {
+      try {
+        await sendTelegram(tg.bot_token, tg.chat_id, `DockWer 发现 ${targets.length} 个容器有可用更新:\n${targets.map((c) => `- ${c.name}: ${c.image}`).join('\n')}`);
+        sent = true;
+      } catch (e) { notifyError = e.message; }
+    }
+    ok(res, { checked: store.state.containers.length, updates: targets.length, sent, notify_error: notifyError }, { message: `更新检查完成，检查 ${store.state.containers.length} 个容器，发现 ${targets.length} 个更新` });
+  }));
+  router.post('/docker-bot/run-auto-update', wrap(async (req, res) => {
+    if (!ctx.runtime) {
+      const targets = store.state.containers.filter((c) => c.has_update);
+      for (const c of targets) { c.image = c.image.replace(/10\.10\.3/g, '10.10.4').replace(/v1\.123\.0/g, 'v1.124.0'); c.has_update = false; }
+      store.save();
+      return ok(res, { updated: targets.length }, { message: `已处理 ${targets.length} 个容器更新` });
+    }
+    await ctx.runtime.syncStore().catch(() => {});
+    const targets = store.state.containers.filter((c) => c.has_update);
+    const taskIds = [];
+    for (const c of targets) {
+      try { const task = await ctx.runtime.startContainerUpdateTask(c.id, { pull_image: true }); taskIds.push(task.id); } catch {}
+    }
+    ok(res, { updated: targets.length, task_ids: taskIds }, { message: `已提交 ${targets.length} 个容器更新任务` });
   }));
 
   // ============================== Icons ==============================

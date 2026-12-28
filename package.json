@@ -17,6 +17,8 @@
   "dependencies": {
     "adm-zip": "^0.5.16",
     "archiver": "^7.0.1",
+    "bcryptjs": "^3.0.2",
+    "dockerode": "^4.0.5",
     "express": "^4.21.2",
     "js-yaml": "^4.1.0",
     "mime-types": "^2.1.35",
