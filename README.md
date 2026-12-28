@@ -187,17 +187,7 @@ node tests/ui-pages.mjs       # 逐页遍历 17 个模块并截图
 
 ## 🐳 Docker 部署
 
-### 方式 A：Docker Compose（推荐）
-
-```bash
-docker pull ghcr.io/dayunnas/dockwer:latest   # 可省略：没有镜像时会自动本地构建
-git clone https://github.com/dayunnas/DockWer.git
-cd DockWer
-docker compose up -d --build
-docker compose logs -f dockwer
-```
-
-### 方式 B：单条 `docker run`
+### 方式 A：单条 `docker run`（最快）
 
 ```bash
 docker run -d \
@@ -208,15 +198,34 @@ docker run -d \
   ghcr.io/dayunnas/dockwer:latest
 ```
 
+访问 `http://服务器IP:9028`，使用 `admin / password` 登录。数据保存在 Docker 命名卷 `dockwer_data` 中。
+
+### 方式 B：Docker Compose 使用预构建镜像
+
+```bash
+git clone https://github.com/dayunnas/DockWer.git
+cd DockWer
+docker compose pull
+docker compose up -d
+docker compose logs -f dockwer
+```
+
+也可以完全本地构建，不依赖 GHCR：
+
+```bash
+docker compose up -d --build
+```
+
+Compose 方式的数据目录映射为 `./data:/app/data`。
+
 ### 方式 C：克隆后源码运行
 
 ```bash
 git clone https://github.com/dayunnas/DockWer.git
 cd DockWer
-npm install && npm start
+npm install
+npm start
 ```
-
-浏览器访问 `http://服务器IP:9028`，默认账号 `admin / password`。Compose 方式的数据目录映射为 `./data:/app/data`；单条 `docker run` 方式使用命名卷 `dockwer_data`。
 
 Docker 镜像由 GitHub Actions 自动构建并发布到 GitHub Container Registry：<https://github.com/dayunnas/DockWer/pkgs/container/dockwer>。
 
