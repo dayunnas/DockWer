@@ -12,7 +12,8 @@ function base(agent) { return String(agent.remote_address || '').replace(/\/+$/,
 async function agentRequest(agent, path, { method = 'GET', body, timeout = 2500 } = {}) {
   const headers = { Authorization: `Bearer ${agent.token}`, 'X-API-Token': agent.token };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(base(agent) + path, {
+  const url = base(agent) + (path.startsWith('/api/') ? path : `/api/v1${path}`);
+  const res = await fetch(url, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
   });
