@@ -16,6 +16,11 @@ func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
 	publicDir := filepath.Join(a.rootDir, "public")
 	siteDir := filepath.Join(a.rootDir, "site")
 	path := r.URL.Path
+	if strings.HasPrefix(path, "/assets/") {
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Expires", "0")
+	}
 	switch path {
 	case "/home", "/landing":
 		http.ServeFile(w, r, filepath.Join(siteDir, "index.html"))

@@ -1421,6 +1421,8 @@ func (a *App) startContainerUpdateTask(ctx context.Context, idOrName string, bod
 		keepOld = true
 	}
 	task := a.tasks.Create("container_update", nil)
+	containerName := inspectName(inspect)
+	go a.notifyTelegram(fmt.Sprintf("🔄 开始更新容器 %s\n镜像: %s", containerName, targetImage))
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -1436,20 +1438,25 @@ func (a *App) startContainerUpdateTask(ctx context.Context, idOrName string, bod
 					msg = res.Err.Error()
 				}
 				a.tasks.Finish(task.ID, "failed", errors.New(msg), "")
+				go a.notifyTelegram(fmt.Sprintf("❌ 容器更新失败: %s\n错误: %s", containerName, msg))
 				return
 			}
 		}
 		a.tasks.Progress(task.ID, 65, "正在重建容器...")
-		a.tasks.Log(task.ID, fmt.Sprintf("更新容器 %s: %s -> %s", inspectName(inspect), stringValue(mapValue(inspect["Config"])["Image"]), targetImage))
+		a.tasks.Log(task.ID, fmt.Sprintf("更新容器 %s: %s -> %s", containerName, stringValue(mapValue(inspect["Config"])["Image"]), targetImage))
 		// The HTTP request context is canceled as soon as the task id is
 		// returned; background work must outlive that request.
-		if _, err := a.recreateContainer(context.Background(), inspect, map[string]any{}, targetImage, "", keepOld); err != nil {
+		newID, err := a.recreateContainer(context.Background(), inspect, map[string]any{}, targetImage, "", keepOld)
+		if err != nil {
 			a.tasks.Finish(task.ID, "failed", err, "")
+			go a.notifyTelegram(fmt.Sprintf("❌ 容器更新失败: %s\n错误: %s", containerName, err.Error()))
 			return
 		}
 		a.tasks.Log(task.ID, "容器更新完成")
 		_, _ = a.syncContainers(context.Background())
+		a.clearContainerUpdateFlag(containerName, newID, targetImage)
 		a.tasks.Finish(task.ID, "completed", nil, "容器更新完成")
+		go a.notifyTelegram(fmt.Sprintf("✅ 容器更新成功: %s\n镜像: %s", containerName, targetImage))
 	}()
 	return task, nil
 }

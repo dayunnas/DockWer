@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * Rebrands the extracted DockTer web client into DockWer.
  * Only text tokens and the logo image files are changed; the functional bundle
@@ -36,7 +36,7 @@ walk(root);
 // The original log viewer's execCommand fallback relies on select() focusing
 // the temporary textarea. On HTTP LAN origins some Edge builds keep focus on
 // the toolbar button, so force focus and selection explicitly.
-const pinnedLogBundle = path.join(root, 'assets', 'pinned-BkkQ4RGZ.js');
+const pinnedLogBundle = path.join(root, 'assets', 'pinned-BkkQ4RGZ.v150.js');
 if (fs.existsSync(pinnedLogBundle)) {
   const original = fs.readFileSync(pinnedLogBundle, 'utf8');
   const oldCopy = 'catch{const e=document.createElement("textarea");e.value=t,e.style.position="fixed",e.style.opacity="0",document.body.appendChild(e),e.select(),document.execCommand("copy"),document.body.removeChild(e)}';
@@ -44,3 +44,4 @@ if (fs.existsSync(pinnedLogBundle)) {
   if (original.includes(oldCopy)) fs.writeFileSync(pinnedLogBundle, original.replace(oldCopy, newCopy), 'utf8');
 }
 console.log(`[brand] rebranded ${changed} public files as DockWer`);
+
