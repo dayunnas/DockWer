@@ -60,7 +60,7 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 		writeJSON(w, 200, theme)
 	})
 	mux.HandleFunc("GET /api/v1/system/app_version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, "DockWer 1.4.2-go")
+		writeJSON(w, 200, "DockWer 1.4.3-go")
 	})
 	mux.HandleFunc("GET /api/v1/system/settings/page_settings", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
@@ -709,7 +709,7 @@ func (a *App) registerCore(mux *http.ServeMux) {
 				cur = map[string]any{}
 			}
 			if sm := mapValue(settings); sm != nil {
-				deepMergeDefaults(cur, sm)
+				deepMergeOverwrite(cur, sm)
 			}
 			a.state.Settings[name] = cur
 		default:

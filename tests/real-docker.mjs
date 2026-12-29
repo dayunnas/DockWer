@@ -446,6 +446,15 @@ await step('Docker daemon config and theme contract parity', async () => {
   assert.equal(saved.body.success, true);
   const after = await request('/docker_daemon/config', { expect: 200 });
   assert.equal(after.body.data.registry_mirrors[0].url, 'https://mirror.example.test');
+  const savedNotify = await request('/system/save_settings', {
+    method: 'POST',
+    body: { name: 'notify_config', settings: { telegram: { bot_token: '123456:TEST-TOKEN', chat_id: '424242', switch: true, user_id: '424242' } } },
+    expect: 200,
+  });
+  assert.equal(savedNotify.body.success, true);
+  const notify = await request('/system/settings/notify_config', { expect: 200 });
+  assert.equal(notify.body.telegram.bot_token, '123456:TEST-TOKEN');
+  assert.equal(notify.body.telegram.chat_id, '424242');
 });
 
 if (process.env.DOCKWER_NODE_URL && process.env.DOCKWER_NODE_TOKEN) {

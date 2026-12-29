@@ -274,6 +274,20 @@ func deepMergeDefaults(dst, src map[string]any) {
 	}
 }
 
+// deepMergeOverwrite applies a user-supplied settings patch recursively:
+// nested maps are merged and scalar/list values from src replace dst.
+func deepMergeOverwrite(dst, src map[string]any) {
+	for k, sv := range src {
+		if sm, ok := sv.(map[string]any); ok {
+			if dm, dok := dst[k].(map[string]any); dok {
+				deepMergeOverwrite(dm, sm)
+				continue
+			}
+		}
+		dst[k] = deepCopyValue(sv)
+	}
+}
+
 func deepCopyValue(v any) any {
 	b, _ := json.Marshal(v)
 	var out any
