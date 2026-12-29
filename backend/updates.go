@@ -20,6 +20,26 @@ func digestFromRepoDigest(s string) string {
 	return ""
 }
 
+// resolveTelegramChatID prefers the configured Chat ID, but recovers from the
+// common misconfiguration where users paste the bot's own numeric ID into the
+// Chat ID field. DockTer's async test reports success in that case without
+// delivering anything; DockWer falls back to the configured admin user_id so
+// the test and notifications actually reach the user.
+func resolveTelegramChatID(botToken, chatID, userID string) string {
+	botID := strings.SplitN(strings.TrimSpace(botToken), ":", 2)[0]
+	chatID = strings.TrimSpace(chatID)
+	if chatID != "" && (botID == "" || chatID != botID) {
+		return chatID
+	}
+	for _, part := range strings.FieldsFunc(userID, func(r rune) bool { return r == ',' || r == ';' || r == ' ' }) {
+		id := strings.TrimSpace(part)
+		if id != "" && id != botID {
+			return id
+		}
+	}
+	return chatID
+}
+
 // checkImageUpdates compares local image repo digests with the registry
 // manifest digest reported by `docker manifest inspect --verbose`.
 func (a *App) checkImageUpdates(ctx context.Context) {

@@ -60,7 +60,7 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 		writeJSON(w, 200, theme)
 	})
 	mux.HandleFunc("GET /api/v1/system/app_version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, "DockWer 1.4.3-go")
+		writeJSON(w, 200, "DockWer 1.4.4-go")
 	})
 	mux.HandleFunc("GET /api/v1/system/settings/page_settings", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
@@ -1003,6 +1003,7 @@ func (a *App) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 	a.mu.RUnlock()
 	token := firstNonEmpty(stringValue(b["bot_token"]), stringValue(tg["bot_token"]))
 	chatID := firstNonEmpty(stringValue(b["chat_id"]), stringValue(tg["chat_id"]))
+	userID := firstNonEmpty(stringValue(b["user_id"]), stringValue(tg["user_id"]))
 	if token == "" {
 		writeFail(w, 400, "请先填写 Bot Token")
 		return
@@ -1011,6 +1012,7 @@ func (a *App) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, 400, "请先填写 Chat ID")
 		return
 	}
+	chatID = resolveTelegramChatID(token, chatID, userID)
 	if err := a.sendTelegram(r.Context(), token, chatID, "DockWer 测试消息 · "+time.Now().Format("2006-01-02 15:04:05")); err != nil {
 		writeErr(w, err)
 		return
@@ -1041,7 +1043,8 @@ func (a *App) handleRunUpdateNotification(w http.ResponseWriter, r *http.Request
 		}
 		msg := fmt.Sprintf("DockWer 发现 %d 个容器有可用更新:\n%s", len(targets), strings.Join(lines, "\n"))
 		if boolValue(tg["switch"], false) && stringValue(tg["bot_token"]) != "" && stringValue(tg["chat_id"]) != "" {
-			if err := a.sendTelegram(r.Context(), stringValue(tg["bot_token"]), stringValue(tg["chat_id"]), msg); err == nil {
+			target := resolveTelegramChatID(stringValue(tg["bot_token"]), stringValue(tg["chat_id"]), stringValue(tg["user_id"]))
+			if err := a.sendTelegram(r.Context(), stringValue(tg["bot_token"]), target, msg); err == nil {
 				sent = true
 			} else {
 				notifyErr = err.Error()
