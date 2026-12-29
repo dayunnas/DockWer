@@ -54,7 +54,7 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"theme": theme})
 	})
 	mux.HandleFunc("GET /api/v1/system/app_version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, "DockWer 1.3.0-go")
+		writeJSON(w, 200, "DockWer 1.3.1-go")
 	})
 	mux.HandleFunc("GET /api/v1/system/settings/page_settings", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
@@ -552,6 +552,9 @@ func (a *App) registerCore(mux *http.ServeMux) {
 			list = a.state.PinnedCompose
 		}
 		out := append([]Pinned(nil), list...)
+		if out == nil {
+			out = []Pinned{}
+		}
 		sort.SliceStable(out, func(i, j int) bool { return out[i].Order < out[j].Order })
 		writeOK(w, out, "获取成功")
 	})

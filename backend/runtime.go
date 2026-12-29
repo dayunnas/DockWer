@@ -163,6 +163,14 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 			card.GroupID = &gid
 			card.GroupName = &gname
 		}
+		if card.GroupID == nil && len(groups) > 0 {
+			sorted := append([]Group(nil), groups...)
+			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Priority < sorted[j].Priority })
+			gid := sorted[0].ID
+			gname := sorted[0].GroupName
+			card.GroupID = &gid
+			card.GroupName = &gname
+		}
 		// Reuse previous stats when a one-shot read failed but container is running.
 		if status == "running" && card.MemoryLimit == 0 && ok {
 			card.MemoryLimit = old.MemoryLimit

@@ -346,6 +346,18 @@ func (a *App) loadOrInitState() (*State, error) {
 	if st.Groups == nil || len(st.Groups) == 0 {
 		st.Groups = []Group{{ID: 1, GroupName: "默认分组", Priority: 1}}
 	}
+	if st.ImportedFromDockter && (st.Auth.Level == "" || st.Auth.Level == "Professional") {
+		st.Auth.Level = "Standard"
+	}
+	if st.PinnedContainers == nil {
+		st.PinnedContainers = []Pinned{}
+	}
+	if st.PinnedCompose == nil {
+		st.PinnedCompose = []Pinned{}
+	}
+	if st.CustomCards == nil {
+		st.CustomCards = []CustomCard{}
+	}
 	if st.JWTSecret == "" {
 		st.JWTSecret = randomHex(48)
 	}

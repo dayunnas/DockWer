@@ -120,6 +120,7 @@ func (a *App) ImportDockter(dir string) error {
 		composeIcons     = map[string]IconSetting{}
 		auth             = a.state.Auth
 	)
+	auth.Level = "Standard"
 	if db != nil {
 		if sqliteTableExists(db, "users") {
 			rows, err := db.Query(`SELECT username,password,avatar FROM users ORDER BY id LIMIT 1`)
@@ -304,6 +305,12 @@ func (a *App) ImportDockter(dir string) error {
 	a.state.CustomCards = customCards
 	a.state.Agents = agents
 	a.state.ComposeIcons = composeIcons
+	if pinnedContainers == nil {
+		pinnedContainers = []Pinned{}
+	}
+	if pinnedCompose == nil {
+		pinnedCompose = []Pinned{}
+	}
 	a.state.PinnedContainers = pinnedContainers
 	a.state.PinnedCompose = pinnedCompose
 	a.state.ImportedFromDockter = true
