@@ -158,7 +158,11 @@ func resolveTelegramChatID(botToken, chatID, userID string) string {
 
 // checkImageUpdates compares local image repo digests with the registry
 // manifest digest reported by `docker manifest inspect --verbose`.
+var imageUpdateCheckMu sync.Mutex
+
 func (a *App) checkImageUpdates(ctx context.Context) {
+	imageUpdateCheckMu.Lock()
+	defer imageUpdateCheckMu.Unlock()
 	rawList, err := a.docker.ListContainersRaw(ctx, true)
 	if err != nil {
 		return

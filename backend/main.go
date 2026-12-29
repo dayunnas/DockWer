@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+const dockWerVersion = "1.5.2"
+
 func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
 	publicDir := filepath.Join(a.rootDir, "public")
 	siteDir := filepath.Join(a.rootDir, "site")
