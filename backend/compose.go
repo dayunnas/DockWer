@@ -236,8 +236,16 @@ func (a *App) composeListItem(name, dir, file string) ComposeListItem {
 }
 
 func (a *App) composeList(ctx context.Context) ([]ComposeListItem, error) {
-	if _, err := a.syncContainers(ctx); err != nil {
-		return nil, err
+	rawList, _ := a.docker.ListContainersRaw(ctx, true)
+	rawCount := map[string]int{}
+	rawRunning := map[string]bool{}
+	for _, r := range rawList {
+		if p := r.Labels["com.docker.compose.project"]; p != "" {
+			rawCount[p]++
+			if strings.ToLower(r.State) == "running" {
+				rawRunning[p] = true
+			}
+		}
 	}
 	out := []ComposeListItem{}
 	seen := map[string]bool{}
@@ -256,7 +264,17 @@ func (a *App) composeList(ctx context.Context) ([]ComposeListItem, error) {
 				continue
 			}
 			seen[ent.Name()] = true
-			out = append(out, a.composeListItem(ent.Name(), dir, file))
+			item := a.composeListItem(ent.Name(), dir, file)
+			if rawCount[ent.Name()] > 0 {
+				if rawRunning[ent.Name()] {
+					item.Status = "已启动"
+				} else {
+					item.Status = "已退出"
+				}
+			} else {
+				item.Status = "未启动"
+			}
+			out = append(out, item)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {

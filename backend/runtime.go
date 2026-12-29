@@ -110,9 +110,7 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 		}
 		metrics := ContainerMetrics{}
 		if status == "running" {
-			if m, err := a.docker.StatsContainer(ctx, r.ID); err == nil {
-				metrics = m
-			}
+			metrics = a.getContainerMetricsCached(ctx, r.ID)
 		}
 		ports := map[string]string{}
 		for _, p := range r.Ports {
@@ -184,6 +182,23 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 	return cards, nil
 }
 
+func (a *App) getContainerMetricsCached(ctx context.Context, id string) ContainerMetrics {
+	a.metricsMu.Lock()
+	if c, ok := a.metricsCache[id]; ok && time.Since(c.At) < 20*time.Second {
+		a.metricsMu.Unlock()
+		return c.Metric
+	}
+	a.metricsMu.Unlock()
+	m, err := a.docker.StatsContainer(ctx, id)
+	if err != nil {
+		return ContainerMetrics{}
+	}
+	a.metricsMu.Lock()
+	a.metricsCache[id] = cachedMetric{Metric: m, At: time.Now()}
+	a.metricsMu.Unlock()
+	return m
+}
+
 func (a *App) listContainers(ctx context.Context, all bool) ([]ContainerCard, error) {
 	if _, err := a.syncContainers(ctx); err != nil {
 		return nil, err
@@ -247,8 +262,8 @@ func (a *App) statsBatch(ctx context.Context, ids []string) map[string]Container
 		if strings.ToLower(r.State) != "running" {
 			continue
 		}
-		m, err := a.docker.StatsContainer(ctx, r.ID)
-		if err == nil {
+		m := a.getContainerMetricsCached(ctx, r.ID)
+		if m.MemoryLimit > 0 || m.MemoryUsage > 0 {
 			m.ContainerID = sid
 			out[sid] = m
 		}

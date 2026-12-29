@@ -203,6 +203,13 @@ type App struct {
 	lastNetAt      time.Time
 	totalRx        uint64
 	totalTx        uint64
+	metricsMu      sync.Mutex
+	metricsCache   map[string]cachedMetric
+}
+
+type cachedMetric struct {
+	Metric ContainerMetrics
+	At     time.Time
 }
 
 func envOr(k, fallback string) string {
@@ -273,6 +280,7 @@ func NewApp() (*App, error) {
 		tasks:          NewTaskManager(),
 		selfContainer:  envOr("DOCKWER_SELF_CONTAINER", "dockwer"),
 		httpClient:     NewHTTPClient(),
+		metricsCache:   map[string]cachedMetric{},
 	}
 	app.jwtSecret = ""
 	state, err := app.loadOrInitState()

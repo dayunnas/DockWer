@@ -54,7 +54,7 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"theme": theme})
 	})
 	mux.HandleFunc("GET /api/v1/system/app_version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, "DockWer 1.3.1-go")
+		writeJSON(w, 200, "DockWer 1.3.2-go")
 	})
 	mux.HandleFunc("GET /api/v1/system/settings/page_settings", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
