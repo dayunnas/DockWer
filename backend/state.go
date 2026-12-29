@@ -201,6 +201,7 @@ type State struct {
 	ImportedFromDockter bool                                  `json:"_importedFromDockter,omitempty"`
 	AgentDailyTraffic   map[string]map[string]AgentTrafficDay `json:"agent_daily_traffic,omitempty"`
 	ImageUpgrades       map[string]bool                       `json:"image_upgrades,omitempty"`
+	ThemeNormalized     bool                                  `json:"_themeNormalized,omitempty"`
 }
 
 type App struct {
@@ -381,6 +382,15 @@ func (a *App) loadOrInitState() (*State, error) {
 	}
 	if st.ImportedFromDockter && (st.Auth.Level == "" || st.Auth.Level == "Professional") {
 		st.Auth.Level = "Standard"
+	}
+	// DockTer's web client effectively falls back to the light theme for its
+	// object-shaped /system/theme response. Normalize an imported "dark" value
+	// once so DockWer's default appearance matches the live DockTer UI.
+	if st.ImportedFromDockter && !st.ThemeNormalized {
+		if stringValue(st.Settings["theme"]) == "dark" {
+			st.Settings["theme"] = "light"
+		}
+		st.ThemeNormalized = true
 	}
 	if st.PinnedContainers == nil {
 		st.PinnedContainers = []Pinned{}

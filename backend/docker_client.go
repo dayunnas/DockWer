@@ -230,8 +230,9 @@ type StatsResponse struct {
 		SystemCPUUsage uint64 `json:"system_cpu_usage"`
 	} `json:"precpu_stats"`
 	MemoryStats struct {
-		Usage uint64 `json:"usage"`
-		Limit uint64 `json:"limit"`
+		Usage uint64            `json:"usage"`
+		Limit uint64            `json:"limit"`
+		Stats map[string]uint64 `json:"stats"`
 	} `json:"memory_stats"`
 	Networks map[string]struct {
 		RxBytes uint64 `json:"rx_bytes"`
@@ -279,9 +280,17 @@ func (d *DockerClient) StatsContainer(ctx context.Context, id string) (Container
 		rx = st.Network.RxBytes
 		tx = st.Network.TxBytes
 	}
+	memUsage := st.MemoryStats.Usage
+	cache := st.MemoryStats.Stats["inactive_file"]
+	if cache == 0 {
+		cache = st.MemoryStats.Stats["total_inactive_file"]
+	}
+	if cache < memUsage {
+		memUsage -= cache
+	}
 	return ContainerMetrics{
 		CPUPercent:  float64(int(cpu*100+0.5)) / 100,
-		MemoryLimit: st.MemoryStats.Limit, MemoryUsage: st.MemoryStats.Usage,
+		MemoryLimit: st.MemoryStats.Limit, MemoryUsage: memUsage,
 		NetworkRx: rx, NetworkTx: tx,
 	}, nil
 }

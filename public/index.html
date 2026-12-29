@@ -143,6 +143,23 @@
         }
       }
     </style>
+    <!-- Repair stale theme values left by older DockWer builds. An invalid
+         localStorage.theme makes Vuetify fail before the sidebar can render. -->
+    <script>
+      (function () {
+        try {
+          var key = "theme";
+          var value = localStorage.getItem(key);
+          if (value !== null && value !== "dark" && value !== "light" && value !== "auto") {
+            localStorage.removeItem(key);
+          }
+          var bg = localStorage.getItem("materio-initial-loader-bg");
+          if (bg && (bg.indexOf("{") >= 0 || bg === "undefined")) {
+            localStorage.removeItem("materio-initial-loader-bg");
+          }
+        } catch (e) {}
+      })();
+    </script>
     <script type="module" crossorigin src="/assets/index-uT1pONUy.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-BfjwKuhS.css">
   </head>

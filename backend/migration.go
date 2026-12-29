@@ -314,5 +314,9 @@ func (a *App) ImportDockter(dir string) error {
 	a.state.PinnedContainers = pinnedContainers
 	a.state.PinnedCompose = pinnedCompose
 	a.state.ImportedFromDockter = true
+	a.state.ThemeNormalized = true
+	if stringValue(a.state.Settings["theme"]) == "dark" {
+		a.state.Settings["theme"] = "light"
+	}
 	return a.saveLocked()
 }
