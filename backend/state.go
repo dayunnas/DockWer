@@ -484,7 +484,10 @@ func (a *App) composeFilename() string {
 func (a *App) statePath() string { return filepath.Join(a.dataDir, "state.json") }
 
 func (a *App) saveLocked() error {
+	// log() appends to state.Logs under logMu without holding mu.
+	a.logMu.Lock()
 	b, err := json.MarshalIndent(a.state, "", "  ")
+	a.logMu.Unlock()
 	if err != nil {
 		return err
 	}

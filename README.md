@@ -91,7 +91,9 @@ sudo DOCKWER_STACK_DIR=/opt/compose ./dockwer-go
 
 - `DOCKWER_IMPORT_DOCKTER_DIR=/dockter-import`：首次启动时从挂载的 DockTer 配置目录读取 `config.json` 与 `dockter.db`，导入用户、分组、容器卡片元数据、自定义卡片、Agent、Compose 图标、置顶、页面设置与 network_detection，并保留重复启动幂等。
 - `DOCKWER_EXTEND_STACK_DIRS`：以冒号/逗号分隔的额外 Compose 项目根目录；与 `DOCKWER_STACK_DIR` 一起扫描。
+- `DOCKWER_EXTEND_HOST_DIRS`：与 `DOCKWER_EXTEND_STACK_DIRS` 一一对应的宿主机路径，用于扩展目录项目的相对绑定挂载映射。
 - `HOST_STACK_DIR`：当 Compose 项目目录在容器内为 `/opt/compose`、宿主机路径不同时，用它把 `--project-directory` 映射回宿主机路径，保证相对绑定挂载正确。
+- Compose 自身保护：项目名或 `container_name` 指向 DockWer 自身容器时，启动/停止/重启/更新/删除会拒绝执行，避免误伤管理面板。
 - Docker daemon 设置页现在读写真实 `/etc/docker/daemon.json`（registry-mirrors / proxy），容器内无法自动重启宿主 Docker 时会明确提示手动重启。
 - 镜像更新检查通过 `docker manifest inspect --verbose` 对比本地 RepoDigest，并写入容器的 `has_update`；Docker Bot 通知支持 Telegram 与企业微信。
 

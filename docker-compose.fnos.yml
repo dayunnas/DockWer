@@ -19,6 +19,7 @@ services:
       # One-shot import from DockTer's config directory (config.json + dockter.db)
       - DOCKWER_IMPORT_DOCKTER_DIR=/dockter-import
       - DOCKWER_EXTEND_STACK_DIRS=/opt/compose-vol1
+      - DOCKWER_EXTEND_HOST_DIRS=/vol1/1000/Docker
     volumes:
       # Host paths on the fnOS device from the live DockTer deployment:
       - /vol2/1000/Nvme/docker/dockwer/data:/app/data

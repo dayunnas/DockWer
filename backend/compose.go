@@ -149,12 +149,57 @@ func (a *App) composeProjectDirArg(p *ComposeProject) string {
 		a.mu.RUnlock()
 	}
 	if hostBase == "" {
-		return p.Dir
+		hostBase = strings.TrimSpace(os.Getenv("HOST_STACK_DIR"))
 	}
-	if rel, err := filepath.Rel(a.stackRoot, p.Dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-		return filepath.Join(hostBase, rel)
+	if hostBase != "" {
+		if rel, err := filepath.Rel(a.stackRoot, p.Dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			return filepath.Join(hostBase, rel)
+		}
+	}
+	// Extended stack roots can also map container paths back to host paths.
+	extRoots := []string{}
+	if raw := os.Getenv("DOCKWER_EXTEND_STACK_DIRS"); raw != "" {
+		extRoots = strings.FieldsFunc(raw, func(r rune) bool { return r == ':' || r == ';' || r == ',' })
+	}
+	extHosts := []string{}
+	if raw := os.Getenv("DOCKWER_EXTEND_HOST_DIRS"); raw != "" {
+		extHosts = strings.FieldsFunc(raw, func(r rune) bool { return r == ':' || r == ';' || r == ',' })
+	}
+	for i, root := range extRoots {
+		root = filepath.Clean(strings.TrimSpace(root))
+		if i >= len(extHosts) {
+			break
+		}
+		host := filepath.Clean(strings.TrimSpace(extHosts[i]))
+		if host == "" {
+			continue
+		}
+		if rel, err := filepath.Rel(root, p.Dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			return filepath.Join(host, rel)
+		}
 	}
 	return p.Dir
+}
+
+func (a *App) composeContainsSelf(p *ComposeProject) bool {
+	if p == nil {
+		return false
+	}
+	self := a.selfContainer
+	if self == "" {
+		self = "dockwer"
+	}
+	if p.Name == self || p.Name == "dockwer" {
+		return true
+	}
+	if raw, err := os.ReadFile(p.File); err == nil {
+		text := string(raw)
+		re := regexp.MustCompile(`(?m)^\s*container_name\s*:\s*["']?` + regexp.QuoteMeta(self) + `["']?\s*$`)
+		if re.MatchString(text) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseComposeServices(content string) []string {
@@ -576,6 +621,9 @@ func (a *App) enqueueComposeTask(name, action string, forceRebuild bool) (*Task,
 	if err != nil {
 		return nil, err
 	}
+	if a.composeContainsSelf(p) {
+		return nil, &HTTPError{Status: 400, Message: "不能通过 DockWer 管理自身所在的 Compose 项目，请使用宿主机 docker compose 命令操作"}
+	}
 	typ := "compose_" + action
 	if action == "start" {
 		typ = "compose_up"
@@ -651,6 +699,9 @@ func (a *App) removeComposeProject(ctx context.Context, name string, deleteFolde
 	p, err := a.findComposeProject(name)
 	if err != nil {
 		return err
+	}
+	if a.composeContainsSelf(p) {
+		return &HTTPError{Status: 400, Message: "不能删除 DockWer 自身所在的 Compose 项目，请使用宿主机 docker compose 命令操作"}
 	}
 	_, _, _ = a.runCLI(ctx, "docker", "compose", "-p", slugProjectName(p.Name), "--project-directory", a.composeProjectDirArg(p), "-f", p.File, "down", "--remove-orphans")
 	if deleteFolder {
