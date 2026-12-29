@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -90,8 +91,24 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 		}
 		return nil
 	}
+	metricsList := make([]ContainerMetrics, len(rawList))
+	var mwg sync.WaitGroup
+	sem := make(chan struct{}, 8)
+	for idx, r := range rawList {
+		if strings.ToLower(r.State) != "running" {
+			continue
+		}
+		mwg.Add(1)
+		go func(idx int, id string) {
+			defer mwg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			metricsList[idx] = a.getContainerMetricsCached(ctx, id)
+		}(idx, r.ID)
+	}
+	mwg.Wait()
 	cards := make([]ContainerCard, 0, len(rawList))
-	for _, r := range rawList {
+	for idx, r := range rawList {
 		id := shortID(r.ID)
 		name := rawContainerName(r)
 		status := strings.ToLower(r.State)
@@ -110,7 +127,7 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 		}
 		metrics := ContainerMetrics{}
 		if status == "running" {
-			metrics = a.getContainerMetricsCached(ctx, r.ID)
+			metrics = metricsList[idx]
 		}
 		ports := map[string]string{}
 		for _, p := range r.Ports {

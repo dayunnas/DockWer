@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -112,6 +113,12 @@ func main() {
 	app.log("INFO", line)
 	app.startImageUpdateLoop()
 	app.startAgentTrafficLoop()
+	go func() {
+		time.Sleep(2 * time.Second)
+		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, _ = app.syncContainers(cctx)
+	}()
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("server error: %v", err)
 	}
