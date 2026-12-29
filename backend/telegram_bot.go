@@ -299,6 +299,7 @@ func (a *App) handleTelegramCommand(text string, fromID, chatID int64) string {
 		return strings.TrimSpace(b.String())
 	case "/status", "/stats":
 		if cmd == "/status" && arg != "" {
+			arg = a.resolveContainerAlias(arg)
 			_, _ = a.syncContainers(ctx)
 			if card := a.findCard(arg); card != nil {
 				return fmt.Sprintf("容器 %s\n状态: %s\n镜像: %s\nID: %s\nCPU: %.1f%%\n内存: %.1f MB\nCompose 项目: %s",
@@ -368,16 +369,8 @@ func (a *App) handleTelegramCommand(text string, fromID, chatID int64) string {
 	case "/get_version":
 		return fmt.Sprintf("DockWer %s-go\n镜像: ghcr.io/dayunnas/dockwer:v%s", dockWerVersion, dockWerVersion)
 	case "/restart":
-		if arg == "" || arg == a.selfContainer {
-			go func() {
-				time.Sleep(2 * time.Second)
-				rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer rcancel()
-				if err := a.docker.ContainerAction(rctx, a.selfContainer, "restart"); err != nil {
-					a.notifyTelegram("❌ 重启 DockWer 失败: " + err.Error())
-				}
-			}()
-			return "🔄 正在重启 DockWer，几秒后会自动恢复。"
+		if arg == "" {
+			return a.telegramContainerAction(ctx, "restart", a.selfContainer)
 		}
 		return a.telegramContainerAction(ctx, "restart", arg)
 	case "/stop":
@@ -404,6 +397,7 @@ func (a *App) telegramLogs(ctx context.Context, name string, lines int) string {
 	if name == "" {
 		name = a.selfContainer
 	}
+	name = a.resolveContainerAlias(name)
 	code, out, err := a.runCLI(ctx, "docker", "logs", "--tail", strconv.Itoa(lines), name)
 	if code != 0 {
 		msg := strings.TrimSpace(out)
@@ -428,6 +422,7 @@ func (a *App) telegramSearchLogs(ctx context.Context, name, query string) string
 	if strings.TrimSpace(name) == "" {
 		return "用法：搜索 <容器名> <过滤词>"
 	}
+	name = a.resolveContainerAlias(name)
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return a.telegramLogs(ctx, name, 50)
@@ -529,6 +524,7 @@ func (a *App) telegramBulkUpdate(names []string) {
 }
 
 func (a *App) telegramSubmitUpdate(ctx context.Context, name string) string {
+	name = a.resolveContainerAlias(name)
 	if name == a.selfContainer {
 		return "DockWer 自身更新请在飞牛 Compose 页面或终端中操作，避免更新中途失去连接。"
 	}
@@ -540,6 +536,7 @@ func (a *App) telegramSubmitUpdate(ctx context.Context, name string) string {
 }
 
 func (a *App) telegramContainerAction(ctx context.Context, action, name string) string {
+	name = a.resolveContainerAlias(name)
 	if name == a.selfContainer && action == "stop" {
 		return "不能通过 Telegram 停止 DockWer 自身。"
 	}

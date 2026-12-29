@@ -95,7 +95,7 @@ sudo DOCKWER_STACK_DIR=/opt/compose ./dockwer-go
 - `HOST_STACK_DIR`：当 Compose 项目目录在容器内为 `/opt/compose`、宿主机路径不同时，用它把 `--project-directory` 映射回宿主机路径，保证相对绑定挂载正确。
 - Compose 自身保护：项目名或 `container_name` 指向 DockWer 自身容器时，启动/停止/重启/更新/删除会拒绝执行，避免误伤管理面板。
 - Docker daemon 设置页现在读写真实 `/etc/docker/daemon.json`（registry-mirrors / proxy），容器内无法自动重启宿主 Docker 时会明确提示手动重启。
-- 镜像更新检查通过 Registry v2 manifest 的 `Docker-Content-Digest` 对比本地 RepoDigest，并写入容器的 `has_update`；容器更新成功后立即清除对应标记。Docker Bot 通知支持 Telegram 与企业微信；Telegram Bot 自动注册命令菜单：`/dockwer`、`/lets_update`、`/check_update_all`、`/search`、`/get_userid`、`/get_version`、`/logs`、`/restart`，并支持“启动/停止/重启/搜索 容器名”等中文指令。
+- 镜像更新检查通过 Registry v2 manifest 的 `Docker-Content-Digest` 对比本地 RepoDigest，并写入容器的 `has_update`；容器更新成功后立即清除对应标记。Docker Bot 通知支持 Telegram 与企业微信；Telegram Bot 自动注册命令菜单：`/dockwer`、`/lets_update`、`/check_update_all`、`/search`、`/get_userid`、`/get_version`、`/logs`、`/restart`，并支持“启动/停止/重启/搜索 容器名”等中文指令。Docker Bot 的容器别名映射支持 `容器名;别名` 和 `容器名:别名1;别名2` 两种写法，Telegram 所有容器命令都会自动解析别名。
 
 ### 官网与文档
 
