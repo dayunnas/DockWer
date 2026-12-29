@@ -19,6 +19,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/transform"
 )
 
 func (a *App) registerPublic(mux *http.ServeMux) {
@@ -51,10 +54,13 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 		a.mu.RLock()
 		theme := firstNonEmpty(stringValue(a.state.Settings["theme"]), "dark")
 		a.mu.RUnlock()
-		writeJSON(w, 200, map[string]any{"theme": theme})
+		// The DockWer web client expects a bare theme string here. Returning
+		// an object causes Vuetify to receive an invalid theme name and can
+		// crash Edge/Chromium renderers.
+		writeJSON(w, 200, theme)
 	})
 	mux.HandleFunc("GET /api/v1/system/app_version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, "DockWer 1.4.0-go")
+		writeJSON(w, 200, "DockWer 1.4.1-go")
 	})
 	mux.HandleFunc("GET /api/v1/system/settings/page_settings", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
@@ -851,22 +857,41 @@ func (a *App) handleIP(w http.ResponseWriter, r *http.Request) {
 		"x-forwarded-for": r.Header.Get("X-Forwarded-For"), "x-real-ip": r.Header.Get("X-Real-IP"),
 	}
 	ip, location, source := "", "本地网络", "local"
-	req, _ := http.NewRequestWithContext(context.Background(), "GET", "https://ipinfo.io/json", nil)
-	req.Header.Set("User-Agent", "DockWer/1.2")
-	resp, err := a.httpClient.Do(req)
-	if err == nil {
-		defer resp.Body.Close()
-		var data map[string]any
-		if resp.StatusCode == 200 && json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data) == nil {
-			ip = stringValue(data["ip"])
-			parts := []string{}
-			for _, k := range []string{"country", "region", "city"} {
-				if s := stringValue(data[k]); s != "" {
-					parts = append(parts, s)
+	// Prefer the same PConline lookup used by DockTer. Its endpoint returns
+	// GBK text, so decode it before parsing JSON.
+	if preq, err := http.NewRequestWithContext(r.Context(), "GET", "https://whois.pconline.com.cn/ipJson.jsp?json=true", nil); err == nil {
+		preq.Header.Set("User-Agent", "Mozilla/5.0 DockWer/1.4")
+		if presp, err := a.httpClient.Do(preq); err == nil {
+			if presp.StatusCode == 200 {
+				var data map[string]any
+				dec := json.NewDecoder(transform.NewReader(io.LimitReader(presp.Body, 2<<20), simplifiedchinese.GBK.NewDecoder()))
+				if dec.Decode(&data) == nil && stringValue(data["ip"]) != "" {
+					ip = stringValue(data["ip"])
+					location = firstNonEmpty(stringValue(data["addr"]), stringValue(data["pro"]), stringValue(data["city"]))
+					source = "pconline"
 				}
 			}
-			location = strings.Join(parts, " ")
-			source = "ipinfo"
+			_ = presp.Body.Close()
+		}
+	}
+	if ip == "" {
+		req, _ := http.NewRequestWithContext(context.Background(), "GET", "https://ipinfo.io/json", nil)
+		req.Header.Set("User-Agent", "DockWer/1.2")
+		resp, err := a.httpClient.Do(req)
+		if err == nil {
+			defer resp.Body.Close()
+			var data map[string]any
+			if resp.StatusCode == 200 && json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data) == nil {
+				ip = stringValue(data["ip"])
+				parts := []string{}
+				for _, k := range []string{"country", "region", "city"} {
+					if s := stringValue(data[k]); s != "" {
+						parts = append(parts, s)
+					}
+				}
+				location = strings.Join(parts, " ")
+				source = "ipinfo"
+			}
 		}
 	}
 	src := "socket"
@@ -920,6 +945,10 @@ func (a *App) handlePing(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleGeolocation(w http.ResponseWriter, r *http.Request) {
 	ip := strings.TrimSpace(r.URL.Query().Get("ip"))
+	if ip == "" {
+		writeJSON(w, 400, map[string]any{"data": map[string]any{"status": "fail"}, "message": "IP 参数不能为空", "success": false})
+		return
+	}
 	req, _ := http.NewRequestWithContext(r.Context(), "GET", "https://ipinfo.io/"+url.PathEscape(ip)+"/json", nil)
 	req.Header.Set("User-Agent", "DockWer/1.2")
 	resp, err := a.httpClient.Do(req)

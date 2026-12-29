@@ -434,7 +434,7 @@ await step('Groups, metadata, custom cards, pinned and settings parity', async (
 
 await step('Docker daemon config and theme contract parity', async () => {
   const theme = await request('/system/theme', { expect: 200 });
-  assert.equal(theme.body.theme, 'dark');
+  assert.equal(theme.body, 'dark');
   const daemon = await request('/docker_daemon/config', { expect: 200 });
   assert.equal(daemon.body.success, true);
   assert.ok(Array.isArray(daemon.body.data.registry_mirrors));
