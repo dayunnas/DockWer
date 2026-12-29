@@ -2,7 +2,7 @@
 # One-shot DockTer import is no longer required after migration.
 services:
   dockwer:
-    image: ghcr.io/dayunnas/dockwer:v1.4.6
+    image: ghcr.io/dayunnas/dockwer:v1.4.7
     container_name: dockwer
     restart: unless-stopped
     ports:

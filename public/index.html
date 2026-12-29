@@ -148,6 +148,19 @@
     <script>
       (function () {
         try {
+          // Origin 9028 was previously served by DockTer. Its old browser
+          // storage/cache can conflict with DockWer after the in-place switch;
+          // reset client-only state once per browser profile.
+          if (!localStorage.getItem("dockwer_origin_clean_v1")) {
+            try { localStorage.clear(); } catch (e) {}
+            try { sessionStorage.clear(); } catch (e) {}
+            try {
+              if (window.caches && caches.keys) {
+                caches.keys().then(function (keys) { keys.forEach(function (k) { caches.delete(k); }); }).catch(function () {});
+              }
+            } catch (e) {}
+            localStorage.setItem("dockwer_origin_clean_v1", "1");
+          }
           var key = "theme";
           var value = localStorage.getItem(key);
           if (value !== null && value !== "dark" && value !== "light" && value !== "auto") {
