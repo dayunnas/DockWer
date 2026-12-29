@@ -1,34 +1,30 @@
-# Example DockWer deployment next to an existing DockTer on fnOS.
-# DockTer keeps 9028; DockWer listens on host 9030.
+# DockWer production Compose example for fnOS (9028).
+# One-shot DockTer import is no longer required after migration.
 services:
   dockwer:
-    image: ghcr.io/dayunnas/dockwer:latest
+    image: ghcr.io/dayunnas/dockwer:v1.4.6
     container_name: dockwer
     restart: unless-stopped
     ports:
-      - "9030:9028"
+      - "9028:9028"
     environment:
       - TZ=Asia/Shanghai
       - DOCKWER_PORT=9028
       - DOCKWER_DATA_DIR=/app/data
       - DOCKWER_RUNTIME=real
       - DOCKWER_STACK_DIR=/opt/compose
+      - HOST_STACK_DIR=/vol2/1000/Nvme/docker
+      - DOCKWER_EXTEND_STACK_DIRS=/opt/compose-vol1
+      - DOCKWER_EXTEND_HOST_DIRS=/vol1/1000/Docker
       - DOCKWER_FILE_ROOT=/app
       - DOCKWER_COMPOSE_FILENAME=compose.yaml
       - DOCKWER_SELF_CONTAINER=dockwer
-      # One-shot import from DockTer's config directory (config.json + dockter.db)
-      - DOCKWER_IMPORT_DOCKTER_DIR=/dockter-import
-      - DOCKWER_EXTEND_STACK_DIRS=/opt/compose-vol1
-      - DOCKWER_EXTEND_HOST_DIRS=/vol1/1000/Docker
     volumes:
-      # Host paths on the fnOS device from the live DockTer deployment:
       - /vol2/1000/Nvme/docker/dockwer/data:/app/data
-      - /vol1/1000/Docker/dockter/config:/dockter-import:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - /etc/docker:/etc/docker:rw
-      # Mount the same stack root to manage existing Compose projects:
       - /vol2/1000/Nvme/docker:/opt/compose
-      - /vol1/1000/Docker:/opt/compose-vol1:ro
+      - /vol1/1000/Docker:/opt/compose-vol1
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9028/api/v1/system/theme >/dev/null || exit 1"]
       interval: 30s

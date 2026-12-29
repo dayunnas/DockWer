@@ -260,7 +260,7 @@ npm start
 
 Docker 镜像由 GitHub Actions 多阶段构建（Go 1.23 编译静态二进制 + Docker CLI/Compose v2 插件 + Alpine 运行层）并发布到 GitHub Container Registry：<https://github.com/dayunnas/DockWer/pkgs/container/dockwer>。
 
-飞牛 OS 与 DockTer 并排运行时使用 `docker-compose.fnos.yml`（host 9030，DockTer 保留 9028）。它会挂载 DockTer 配置目录做一次性导入，并把 `/vol2/1000/Nvme/docker` 与 `/vol1/1000/Docker` 作为 Compose 项目根目录，因此能直接看到比 DockTer 默认挂载更多的现有项目。
+飞牛 OS 生产部署使用 `docker-compose.fnos.yml`（host 9028）。DockWer 已通过 Compose 管理，并挂载 `/vol2/1000/Nvme/docker` 与 `/vol1/1000/Docker` 作为 Compose 项目根目录，因此能直接看到比 DockTer 默认挂载更多的现有项目。首次从 DockTer 迁移时才需要临时挂载旧配置目录并设置 `DOCKWER_IMPORT_DOCKTER_DIR`；迁移完成后可移除该挂载。
 
 > Go 后端始终使用真实 Docker 运行时（读取 `DOCKER_HOST` 或 `/var/run/docker.sock`）；Docker 镜像默认 `DOCKWER_RUNTIME=real`。旧 Node 后端支持 `DOCKWER_RUNTIME=auto/demo/real`，仅用于无 Docker 界面演示或历史兼容。CI 的 `Real Docker integration` job 会构建 Go 镜像并在真实 Docker 守护进程上验证容器、Compose、镜像、网络、卷、文件系统、日志、终端与远程 Agent 节点。
 

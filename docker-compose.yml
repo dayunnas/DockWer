@@ -5,8 +5,9 @@ services:
     container_name: dockwer
     restart: unless-stopped
     ports:
-      # Host 9030 avoids clashing with a running DockTer instance on 9028.
-      - "${DOCKWER_HOST_PORT:-9030}:9028"
+      # Production default: 9028. Set DOCKWER_HOST_PORT=9030 only for
+      # side-by-side migration alongside an old DockTer instance.
+      - "${DOCKWER_HOST_PORT:-9028}:9028"
     environment:
       - TZ=Asia/Shanghai
       - DOCKWER_PORT=9028
