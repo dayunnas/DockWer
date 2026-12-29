@@ -254,7 +254,7 @@ func (a *App) wsComposeLogs(ws *wsConn, r *http.Request, rawName string) {
 		tail = "150"
 	}
 	follow := r.URL.Query().Get("follow") != "false"
-	args := []string{"compose", "-p", slugProjectName(p.Name), "--project-directory", p.Dir, "-f", p.File, "logs", "--tail", tail}
+	args := []string{"compose", "-p", slugProjectName(p.Name), "--project-directory", a.composeProjectDirArg(p), "-f", p.File, "logs", "--tail", tail}
 	if r.URL.Query().Get("timestamps") == "true" {
 		args = append(args, "--timestamps")
 	}

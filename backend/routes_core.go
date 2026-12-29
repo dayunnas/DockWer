@@ -51,7 +51,7 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 		a.mu.RLock()
 		theme := firstNonEmpty(stringValue(a.state.Settings["theme"]), "dark")
 		a.mu.RUnlock()
-		writeJSON(w, 200, theme)
+		writeJSON(w, 200, map[string]any{"theme": theme})
 	})
 	mux.HandleFunc("GET /api/v1/system/app_version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, "DockWer 1.2.0-go")
@@ -705,6 +705,9 @@ func (a *App) registerCore(mux *http.ServeMux) {
 			a.state.Settings[name] = cur
 		default:
 			a.state.Settings[name] = settings
+			if name == "network_detection" {
+				a.state.Configs["network_detection"] = deepCopyValue(settings)
+			}
 			if name == "search_engines" {
 				a.state.Settings["search_engines_settings"] = settings
 			}
@@ -735,26 +738,15 @@ func (a *App) registerCore(mux *http.ServeMux) {
 		}
 		a.mu.Lock()
 		a.state.Configs[name] = b["settings"]
+		if name == "network_detection" {
+			a.state.Settings["network_detection"] = b["settings"]
+		}
 		_ = a.saveLocked()
 		a.mu.Unlock()
 		writeMsg(w, "配置保存成功")
 	})
-	mux.HandleFunc("GET /api/v1/docker_daemon/config", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.RLock()
-		v := a.state.Configs["docker_daemon"]
-		a.mu.RUnlock()
-		if v == nil {
-			v = map[string]any{}
-		}
-		writeJSON(w, 200, v)
-	})
-	mux.HandleFunc("POST /api/v1/docker_daemon/config", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		a.state.Configs["docker_daemon"] = readBodyMap(r)
-		_ = a.saveLocked()
-		a.mu.Unlock()
-		writeMsg(w, "Docker 守护进程配置已保存")
-	})
+	mux.HandleFunc("GET /api/v1/docker_daemon/config", a.handleDockerDaemonGet)
+	mux.HandleFunc("POST /api/v1/docker_daemon/config", a.handleDockerDaemonSave)
 	mux.HandleFunc("POST /api/v1/system/telegram_test", a.handleTelegramTest)
 	mux.HandleFunc("POST /api/v1/docker-bot/run-update-notification", a.handleRunUpdateNotification)
 	mux.HandleFunc("POST /api/v1/docker-bot/run-auto-update", a.handleRunAutoUpdate)
@@ -995,6 +987,7 @@ func (a *App) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleRunUpdateNotification(w http.ResponseWriter, r *http.Request) {
+	a.checkImageUpdates(r.Context())
 	_, _ = a.syncContainers(r.Context())
 	a.mu.RLock()
 	targets := []ContainerCard{}
@@ -1004,25 +997,37 @@ func (a *App) handleRunUpdateNotification(w http.ResponseWriter, r *http.Request
 		}
 	}
 	total := len(a.state.Containers)
-	tg := mapValue(mapValue(a.state.Settings["notify_config"])["telegram"])
+	nc := mapValue(a.state.Settings["notify_config"])
+	tg := mapValue(nc["telegram"])
+	wc := mapValue(nc["wechat"])
 	a.mu.RUnlock()
 	sent, notifyErr := false, ""
-	if len(targets) > 0 && boolValue(tg["switch"], false) && stringValue(tg["bot_token"]) != "" && stringValue(tg["chat_id"]) != "" {
+	if len(targets) > 0 {
 		lines := []string{}
 		for _, c := range targets {
 			lines = append(lines, "- "+c.Name+": "+c.Image)
 		}
-		err := a.sendTelegram(r.Context(), stringValue(tg["bot_token"]), stringValue(tg["chat_id"]), fmt.Sprintf("DockWer 发现 %d 个容器有可用更新:\n%s", len(targets), strings.Join(lines, "\n")))
-		if err == nil {
-			sent = true
-		} else {
-			notifyErr = err.Error()
+		msg := fmt.Sprintf("DockWer 发现 %d 个容器有可用更新:\n%s", len(targets), strings.Join(lines, "\n"))
+		if boolValue(tg["switch"], false) && stringValue(tg["bot_token"]) != "" && stringValue(tg["chat_id"]) != "" {
+			if err := a.sendTelegram(r.Context(), stringValue(tg["bot_token"]), stringValue(tg["chat_id"]), msg); err == nil {
+				sent = true
+			} else {
+				notifyErr = err.Error()
+			}
+		}
+		if boolValue(wc["switch"], false) {
+			if err := a.sendWeChat(r.Context(), wc, msg); err == nil {
+				sent = true
+			} else {
+				notifyErr = err.Error()
+			}
 		}
 	}
 	writeOK(w, map[string]any{"checked": total, "updates": len(targets), "sent": sent, "notify_error": notifyErr}, fmt.Sprintf("更新检查完成，检查 %d 个容器，发现 %d 个更新", total, len(targets)))
 }
 
 func (a *App) handleRunAutoUpdate(w http.ResponseWriter, r *http.Request) {
+	a.checkImageUpdates(r.Context())
 	_, _ = a.syncContainers(r.Context())
 	a.mu.RLock()
 	ids := []string{}

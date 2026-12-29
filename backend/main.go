@@ -110,6 +110,8 @@ func main() {
 	line := fmt.Sprintf("DockWer Go backend started: http://localhost:%s (mode: real, Go %s, data: %s)", port, goVersion(), app.dataDir)
 	log.Println(line)
 	app.log("INFO", line)
+	app.startImageUpdateLoop()
+	app.startAgentTrafficLoop()
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("server error: %v", err)
 	}

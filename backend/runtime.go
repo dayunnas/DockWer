@@ -154,6 +154,14 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 			if card.GroupName == nil && old.GroupName != nil {
 				card.GroupName = old.GroupName
 			}
+		} else if len(groups) > 0 {
+			// DockTer assigns fresh containers to the first/default group.
+			sorted := append([]Group(nil), groups...)
+			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Priority < sorted[j].Priority })
+			gid := sorted[0].ID
+			gname := sorted[0].GroupName
+			card.GroupID = &gid
+			card.GroupName = &gname
 		}
 		// Reuse previous stats when a one-shot read failed but container is running.
 		if status == "running" && card.MemoryLimit == 0 && ok {
@@ -686,11 +694,15 @@ func (a *App) listImages(ctx context.Context) ([]ImageItem, error) {
 			primary = tags[0]
 		}
 		name, tag := imageParts(primary)
+		sizeFormat := humanBytes(uint64(im.Size))
+		if im.Size >= 1024*1024 {
+			sizeFormat = fmt.Sprintf("%d Mb", im.Size/(1024*1024))
+		}
 		out = append(out, ImageItem{
 			ID: shortID(im.ID), FullID: im.ID, Name: name, Tag: tag, Tags: tags,
 			Size: im.Size, InUse: used[im.ID],
 			Created:    time.Unix(im.Created, 0).UTC().Format("2006-01-02 15:04:05"),
-			SizeFormat: humanBytes(uint64(im.Size)),
+			SizeFormat: sizeFormat,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Created > out[j].Created })

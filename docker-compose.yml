@@ -5,7 +5,8 @@ services:
     container_name: dockwer
     restart: unless-stopped
     ports:
-      - "9028:9028"
+      # Host 9030 avoids clashing with a running DockTer instance on 9028.
+      - "${DOCKWER_HOST_PORT:-9030}:9028"
     environment:
       - TZ=Asia/Shanghai
       - DOCKWER_PORT=9028
@@ -15,9 +16,13 @@ services:
       - DOCKWER_FILE_ROOT=/app
       - DOCKWER_COMPOSE_FILENAME=compose.yaml
       - DOCKWER_SELF_CONTAINER=dockwer
+      # Optional one-shot import of a mounted DockTer config directory:
+      # DOCKWER_IMPORT_DOCKTER_DIR: /dockter-import
     volumes:
       - ./data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock
+      # Docker daemon registry-mirror / proxy configuration.
+      - /etc/docker:/etc/docker:rw
       # Compose projects are stored here. For relative bind mounts inside your
       # stacks, replace this named volume with a host bind at the same path:
       #   - /opt/compose:/opt/compose

@@ -79,16 +79,66 @@ func (a *App) findComposeProject(name string) (*ComposeProject, error) {
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
 		return nil, &HTTPError{Status: 404, Message: "项目不存在"}
 	}
-	dir := filepath.Join(a.stackRoot, name)
-	st, err := os.Stat(dir)
-	if err != nil || !st.IsDir() {
-		return nil, &HTTPError{Status: 404, Message: "项目不存在"}
+	for _, root := range a.composeRoots() {
+		dir := filepath.Join(root, name)
+		st, err := os.Stat(dir)
+		if err != nil || !st.IsDir() {
+			continue
+		}
+		file := a.projectFile(dir, a.composeFilename())
+		if file != "" {
+			return &ComposeProject{Name: name, Dir: dir, File: file}, nil
+		}
 	}
-	file := a.projectFile(dir, a.composeFilename())
-	if file == "" {
-		return nil, &HTTPError{Status: 404, Message: "项目不存在"}
+	return nil, &HTTPError{Status: 404, Message: "项目不存在"}
+}
+
+func (a *App) composeRoots() []string {
+	roots := []string{a.stackRoot}
+	seen := map[string]bool{a.stackRoot: true}
+	a.mu.RLock()
+	ds := mapValue(a.state.Settings["docker_settings"])
+	var extend []any
+	if ds != nil {
+		extend = anySlice(ds["extend_stack_dirs"])
 	}
-	return &ComposeProject{Name: name, Dir: dir, File: file}, nil
+	a.mu.RUnlock()
+	for _, v := range extend {
+		s := strings.TrimSpace(stringValue(v))
+		if s == "" {
+			continue
+		}
+		if !filepath.IsAbs(s) {
+			s = filepath.Join(a.stackRoot, s)
+		}
+		s = filepath.Clean(s)
+		if !seen[s] {
+			seen[s] = true
+			roots = append(roots, s)
+		}
+	}
+	return roots
+}
+
+// composeProjectDirArg maps the container project directory back to the host
+// path when HOST_STACK_DIR / host_stack_dir is configured. Docker Compose uses
+// the project directory to resolve relative bind mounts on the host daemon.
+func (a *App) composeProjectDirArg(p *ComposeProject) string {
+	hostBase := strings.TrimSpace(os.Getenv("HOST_STACK_DIR"))
+	if hostBase == "" {
+		a.mu.RLock()
+		if ds := mapValue(a.state.Settings["docker_settings"]); ds != nil {
+			hostBase = strings.TrimSpace(stringValue(ds["host_stack_dir"]))
+		}
+		a.mu.RUnlock()
+	}
+	if hostBase == "" {
+		return p.Dir
+	}
+	if rel, err := filepath.Rel(a.stackRoot, p.Dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		return filepath.Join(hostBase, rel)
+	}
+	return p.Dir
 }
 
 func parseComposeServices(content string) []string {
@@ -173,21 +223,25 @@ func (a *App) composeList(ctx context.Context) ([]ComposeListItem, error) {
 	if _, err := a.syncContainers(ctx); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(a.stackRoot)
-	if err != nil {
-		return nil, err
-	}
 	out := []ComposeListItem{}
-	for _, ent := range entries {
-		if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") {
+	seen := map[string]bool{}
+	for _, root := range a.composeRoots() {
+		entries, err := os.ReadDir(root)
+		if err != nil {
 			continue
 		}
-		dir := filepath.Join(a.stackRoot, ent.Name())
-		file := a.projectFile(dir, a.composeFilename())
-		if file == "" {
-			continue
+		for _, ent := range entries {
+			if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") || seen[ent.Name()] {
+				continue
+			}
+			dir := filepath.Join(root, ent.Name())
+			file := a.projectFile(dir, a.composeFilename())
+			if file == "" {
+				continue
+			}
+			seen[ent.Name()] = true
+			out = append(out, a.composeListItem(ent.Name(), dir, file))
 		}
-		out = append(out, a.composeListItem(ent.Name(), dir, file))
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Created != out[j].Created {
@@ -504,7 +558,7 @@ func (a *App) enqueueComposeTask(name, action string, forceRebuild bool) (*Task,
 		a.tasks.Log(task.ID, "任务开始执行...")
 		a.tasks.Log(task.ID, "项目名称: "+name)
 		a.tasks.Log(task.ID, "工作目录: "+filepath.ToSlash(p.Dir))
-		base := []string{"compose", "-p", slugProjectName(name), "--project-directory", p.Dir, "-f", p.File}
+		base := []string{"compose", "-p", slugProjectName(name), "--project-directory", a.composeProjectDirArg(p), "-f", p.File}
 		run := func(sub []string, label string) error {
 			a.tasks.Log(task.ID, "执行命令: docker "+strings.Join(append(append([]string{}, base...), sub...), " "))
 			res := a.tasks.Spawn(task.ID, "docker", append(append([]string{}, base...), sub...), p.Dir, nil, nil, nil)
@@ -564,7 +618,7 @@ func (a *App) removeComposeProject(ctx context.Context, name string, deleteFolde
 	if err != nil {
 		return err
 	}
-	_, _, _ = a.runCLI(ctx, "docker", "compose", "-p", slugProjectName(p.Name), "--project-directory", p.Dir, "-f", p.File, "down", "--remove-orphans")
+	_, _, _ = a.runCLI(ctx, "docker", "compose", "-p", slugProjectName(p.Name), "--project-directory", a.composeProjectDirArg(p), "-f", p.File, "down", "--remove-orphans")
 	if deleteFolder {
 		if err := os.RemoveAll(p.Dir); err != nil {
 			return err

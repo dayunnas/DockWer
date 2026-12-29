@@ -97,6 +97,13 @@ type Agent struct {
 	Meta          string `json:"meta"`
 }
 
+type AgentTrafficDay struct {
+	UploadBytes        uint64 `json:"upload_bytes"`
+	DownloadBytes      uint64 `json:"download_bytes"`
+	TotalUploadBytes   uint64 `json:"total_upload_bytes"`
+	TotalDownloadBytes uint64 `json:"total_download_bytes"`
+}
+
 type ContainerCard struct {
 	ID             string            `json:"id"`
 	Name           string            `json:"name"`
@@ -146,26 +153,29 @@ type CustomCard struct {
 }
 
 type State struct {
-	Version           int                    `json:"version"`
-	Auth              AuthState              `json:"auth"`
-	JWTSecret         string                 `json:"jwt_secret"`
-	Groups            []Group                `json:"groups"`
-	Containers        []ContainerCard        `json:"containers"`
-	CustomCards       []CustomCard           `json:"customCards"`
-	Projects          []map[string]any       `json:"projects"`
-	Images            []map[string]any       `json:"images"`
-	Networks          []map[string]any       `json:"networks"`
-	Volumes           []map[string]any       `json:"volumes"`
-	Agents            []Agent                `json:"agents"`
-	PinnedContainers  []Pinned               `json:"pinnedContainers"`
-	PinnedCompose     []Pinned               `json:"pinnedCompose"`
-	Settings          map[string]any         `json:"settings"`
-	Configs           map[string]any         `json:"configs"`
-	CurrentBackground map[string]any         `json:"currentBackground"`
-	Logs              []string               `json:"logs"`
-	ComposeIcons      map[string]IconSetting `json:"composeIcons"`
-	PublicEnv         string                 `json:"publicEnv"`
-	Runtime           string                 `json:"_runtime"`
+	Version             int                                   `json:"version"`
+	Auth                AuthState                             `json:"auth"`
+	JWTSecret           string                                `json:"jwt_secret"`
+	Groups              []Group                               `json:"groups"`
+	Containers          []ContainerCard                       `json:"containers"`
+	CustomCards         []CustomCard                          `json:"customCards"`
+	Projects            []map[string]any                      `json:"projects"`
+	Images              []map[string]any                      `json:"images"`
+	Networks            []map[string]any                      `json:"networks"`
+	Volumes             []map[string]any                      `json:"volumes"`
+	Agents              []Agent                               `json:"agents"`
+	PinnedContainers    []Pinned                              `json:"pinnedContainers"`
+	PinnedCompose       []Pinned                              `json:"pinnedCompose"`
+	Settings            map[string]any                        `json:"settings"`
+	Configs             map[string]any                        `json:"configs"`
+	CurrentBackground   map[string]any                        `json:"currentBackground"`
+	Logs                []string                              `json:"logs"`
+	ComposeIcons        map[string]IconSetting                `json:"composeIcons"`
+	PublicEnv           string                                `json:"publicEnv"`
+	Runtime             string                                `json:"_runtime"`
+	ImportedFromDockter bool                                  `json:"_importedFromDockter,omitempty"`
+	AgentDailyTraffic   map[string]map[string]AgentTrafficDay `json:"agent_daily_traffic,omitempty"`
+	ImageUpgrades       map[string]bool                       `json:"image_upgrades,omitempty"`
 }
 
 type App struct {
@@ -270,6 +280,13 @@ func NewApp() (*App, error) {
 		return nil, err
 	}
 	app.state = state
+	if dir := strings.TrimSpace(os.Getenv("DOCKWER_IMPORT_DOCKTER_DIR")); dir != "" && !state.ImportedFromDockter {
+		if err := app.ImportDockter(dir); err != nil {
+			app.log("WARN", "DockTer 数据导入失败: "+err.Error())
+		} else {
+			app.log("INFO", "已从 DockTer 数据目录导入配置与元数据: "+dir)
+		}
+	}
 	app.seedIcons()
 	app.docker = NewDockerClient()
 	app.stackRoot = app.resolveStackRoot()
@@ -293,7 +310,7 @@ func (a *App) loadOrInitState() (*State, error) {
 	if !loaded || st.Runtime != "real" {
 		st = &State{
 			Version:           1,
-			Auth:              AuthState{Username: "admin", PasswordHash: legacySHA256("password"), Level: "Professional"},
+			Auth:              AuthState{Username: "admin", PasswordHash: legacySHA256("password"), Level: "Standard"},
 			Groups:            []Group{{ID: 1, GroupName: "默认分组", Priority: 1}},
 			Settings:          defaultSettings(),
 			Configs:           map[string]any{},
@@ -367,6 +384,13 @@ func (a *App) resolveStackRoot() string {
 	}
 	if v := strings.TrimSpace(os.Getenv("DOCKTER_STACK_DIR")); v != "" {
 		return filepath.Clean(v)
+	}
+	if a.state != nil {
+		if ds := mapValue(a.state.Settings["docker_settings"]); ds != nil {
+			if v := strings.TrimSpace(stringValue(ds["docker_stack_directory"])); v != "" {
+				return filepath.Clean(v)
+			}
+		}
 	}
 	return filepath.Join(a.dataDir, "compose")
 }

@@ -1,0 +1,34 @@
+# Example DockWer deployment next to an existing DockTer on fnOS.
+# DockTer keeps 9028; DockWer listens on host 9030.
+services:
+  dockwer:
+    image: ghcr.io/dayunnas/dockwer:latest
+    container_name: dockwer
+    restart: unless-stopped
+    ports:
+      - "9030:9028"
+    environment:
+      - TZ=Asia/Shanghai
+      - DOCKWER_PORT=9028
+      - DOCKWER_DATA_DIR=/app/data
+      - DOCKWER_RUNTIME=real
+      - DOCKWER_STACK_DIR=/opt/compose
+      - DOCKWER_FILE_ROOT=/app
+      - DOCKWER_COMPOSE_FILENAME=compose.yaml
+      - DOCKWER_SELF_CONTAINER=dockwer
+      # One-shot import from DockTer's config directory (config.json + dockter.db)
+      - DOCKWER_IMPORT_DOCKTER_DIR=/dockter-import
+    volumes:
+      # Host paths on the fnOS device from the live DockTer deployment:
+      - /vol2/1000/Nvme/docker/dockwer/data:/app/data
+      - /vol1/1000/Docker/dockter/config:/dockter-import:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/docker:/etc/docker:rw
+      # Mount the same stack root to manage existing Compose projects:
+      - /vol2/1000/Nvme/docker:/opt/compose
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9028/api/v1/system/theme >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

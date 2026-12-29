@@ -402,23 +402,145 @@ func (a *App) registerAgents(mux *http.ServeMux) {
 			writeFail(w, 404, "Agent 不存在")
 			return
 		}
-		p := a.probeAgent(copyAg, 4*time.Second)
-		if !p.Online {
-			writeFail(w, 503, "Agent 离线: "+p.Error)
+		start, end := parseAgentRange(r.URL.Query().Get("start_date"), r.URL.Query().Get("end_date"))
+		a.mu.RLock()
+		days := a.state.AgentDailyTraffic[copyAg.ID]
+		writeSamples := []AgentTrafficDay{}
+		for d, v := range days {
+			if d >= start && d <= end {
+				writeSamples = append(writeSamples, v)
+			}
+		}
+		a.mu.RUnlock()
+		if len(writeSamples) == 0 {
+			p := a.probeAgent(copyAg, 4*time.Second)
+			if !p.Online {
+				writeFail(w, 503, "Agent 离线: "+p.Error)
+				return
+			}
+			if !p.Authenticated {
+				writeFail(w, 502, firstNonEmpty(p.Error, "Agent 认证失败"))
+				return
+			}
+			t := trafficFromStats(p.Stats)
+			writeOK(w, map[string]any{
+				"upload_bytes": t["upload_bytes"], "download_bytes": t["download_bytes"],
+				"upload_gb": t["upload_gb"], "download_gb": t["download_gb"],
+			}, "获取成功")
 			return
 		}
-		if !p.Authenticated {
-			writeFail(w, 502, firstNonEmpty(p.Error, "Agent 认证失败"))
-			return
+		var up, down uint64
+		for _, v := range writeSamples {
+			up += v.UploadBytes
+			down += v.DownloadBytes
 		}
-		writeOK(w, trafficFromStats(p.Stats), "获取成功")
+		writeOK(w, map[string]any{
+			"upload_bytes": up, "download_bytes": down,
+			"upload_gb": float64(up) / (1024 * 1024 * 1024), "download_gb": float64(down) / (1024 * 1024 * 1024),
+		}, "获取成功")
 	})
 	mux.HandleFunc("GET /api/v1/agent_management/{id}/traffic/daily", func(w http.ResponseWriter, r *http.Request) {
-		today := time.Now().Format("2006-01-02")
-		writeOK(w, map[string]any{"upload": []map[string]any{{"date": today, "gb": 0}}, "download": []map[string]any{{"date": today, "gb": 0}}}, "获取成功")
+		id := r.PathValue("id")
+		start, end := parseAgentRange(r.URL.Query().Get("start_date"), r.URL.Query().Get("end_date"))
+		a.mu.RLock()
+		days := a.state.AgentDailyTraffic[id]
+		upload, download := []map[string]any{}, []map[string]any{}
+		for d, v := range days {
+			if d < start || d > end {
+				continue
+			}
+			upload = append(upload, map[string]any{"date": d, "gb": float64(v.UploadBytes) / (1024 * 1024 * 1024)})
+			download = append(download, map[string]any{"date": d, "gb": float64(v.DownloadBytes) / (1024 * 1024 * 1024)})
+		}
+		a.mu.RUnlock()
+		writeOK(w, map[string]any{"upload": upload, "download": download}, "获取成功")
 	})
 
 	mux.HandleFunc("/api/v1/agents/{id}/", a.handleAgentProxy)
+}
+
+func parseAgentRange(startRaw, endRaw string) (string, string) {
+	end := time.Now()
+	start := end.AddDate(0, 0, -7)
+	if t, err := time.Parse("2006-01-02", strings.TrimSpace(startRaw)); err == nil {
+		start = t
+	}
+	if t, err := time.Parse("2006-01-02", strings.TrimSpace(endRaw)); err == nil {
+		end = t
+	}
+	if start.After(end) {
+		start, end = end, start
+	}
+	return start.Format("2006-01-02"), end.Format("2006-01-02")
+}
+
+func (a *App) collectAgentTraffic() {
+	a.mu.RLock()
+	agents := append([]Agent(nil), a.state.Agents...)
+	a.mu.RUnlock()
+	now := time.Now()
+	today := now.Format("2006-01-02")
+	for i := range agents {
+		ag := agents[i]
+		if !ag.Enabled {
+			continue
+		}
+		p := a.probeAgent(&ag, 3*time.Second)
+		if !p.Online || !p.Authenticated || p.Stats == nil {
+			continue
+		}
+		up := uint64(numberValue(p.Stats["total_upload"]))
+		down := uint64(numberValue(p.Stats["total_download"]))
+		a.mu.Lock()
+		if a.state.AgentDailyTraffic == nil {
+			a.state.AgentDailyTraffic = map[string]map[string]AgentTrafficDay{}
+		}
+		if a.state.AgentDailyTraffic[ag.ID] == nil {
+			a.state.AgentDailyTraffic[ag.ID] = map[string]AgentTrafficDay{}
+		}
+		days := a.state.AgentDailyTraffic[ag.ID]
+		day := days[today]
+		// Use the previous day's cumulative counters as the delta baseline
+		// when this is the first sample of the day.
+		prevUp, prevDown := day.TotalUploadBytes, day.TotalDownloadBytes
+		if prevUp == 0 && prevDown == 0 {
+			dates := make([]string, 0, len(days))
+			for d := range days {
+				dates = append(dates, d)
+			}
+			if len(dates) > 0 {
+				sort.Strings(dates)
+				last := days[dates[len(dates)-1]]
+				prevUp, prevDown = last.TotalUploadBytes, last.TotalDownloadBytes
+			}
+		}
+		if up >= prevUp {
+			day.UploadBytes += up - prevUp
+		} else {
+			day.UploadBytes += up
+		}
+		if down >= prevDown {
+			day.DownloadBytes += down - prevDown
+		} else {
+			day.DownloadBytes += down
+		}
+		day.TotalUploadBytes = up
+		day.TotalDownloadBytes = down
+		days[today] = day
+		_ = a.saveLocked()
+		a.mu.Unlock()
+	}
+}
+
+func (a *App) startAgentTrafficLoop() {
+	go func() {
+		ticker := time.NewTicker(60 * time.Second)
+		defer ticker.Stop()
+		for {
+			a.collectAgentTraffic()
+			<-ticker.C
+		}
+	}()
 }
 
 func (a *App) handleAgentProxy(w http.ResponseWriter, r *http.Request) {
