@@ -26,7 +26,7 @@ DockWer 与 DockTer 保持内容和功能一致，涵盖 6 大核心模块及完
 | **文件管理** | 接近 PC 级体验的多标签文件浏览器、收藏夹、目录树与面包屑、隐藏文件、排序、搜索、复制 / 剪切 / 粘贴、重命名、删除、新建目录、文本在线编辑（CodeMirror）、图片预览、拖拽 / 多选上传、整文件夹 ZIP 上传、单文件 / 批量 ZIP 下载 |
 | **图标管理** | 18+ 内置矢量图标、单文件 / 批量上传、URL 下载、从网页抓取 favicon、一键匹配容器 / Compose / 自定义卡片图标、手动改选、批量删除、按类型筛选、搜索与排序 |
 | **资源管理** | 镜像列表 / 拉取 / 批量删除 / 悬空镜像清理、网络列表 / 创建 / 详情 / 删除、存储卷列表 / 创建 / 详情 / 清理、端口管理、Docker 设置与加速源 / 代理 |
-| **系统与通知** | 登录与账号设置、头像上传、修改用户名 / 密码、Telegram / 企业微信通知配置、Docker Bot 更新检查 / 自动更新、实时系统日志（SSE）、全局备份与恢复、主题切换、页面标题与 Favicon 设置 |
+| **系统与通知** | 登录与账号设置、头像上传、修改用户名 / 密码、Telegram / 企业微信通知配置、Telegram 机器人容器管理命令（查看/启停/重启/日志/更新）、Docker Bot 更新检查 / 自动更新、实时系统日志（SSE）、全局备份与恢复、主题切换、页面标题与 Favicon 设置 |
 
 ## 📸 界面预览
 
@@ -95,7 +95,7 @@ sudo DOCKWER_STACK_DIR=/opt/compose ./dockwer-go
 - `HOST_STACK_DIR`：当 Compose 项目目录在容器内为 `/opt/compose`、宿主机路径不同时，用它把 `--project-directory` 映射回宿主机路径，保证相对绑定挂载正确。
 - Compose 自身保护：项目名或 `container_name` 指向 DockWer 自身容器时，启动/停止/重启/更新/删除会拒绝执行，避免误伤管理面板。
 - Docker daemon 设置页现在读写真实 `/etc/docker/daemon.json`（registry-mirrors / proxy），容器内无法自动重启宿主 Docker 时会明确提示手动重启。
-- 镜像更新检查通过 `docker manifest inspect --verbose` 对比本地 RepoDigest，并写入容器的 `has_update`；Docker Bot 通知支持 Telegram 与企业微信。
+- 镜像更新检查通过 Registry v2 manifest 的 `Docker-Content-Digest` 对比本地 RepoDigest，并写入容器的 `has_update`；容器更新成功后立即清除对应标记。Docker Bot 通知支持 Telegram 与企业微信，Telegram Bot 还支持 `/list`、`/status`、`/logs`、`/start`、`/stop`、`/restart`、`/update` 命令。
 
 ### 官网与文档
 
