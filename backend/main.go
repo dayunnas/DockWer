@@ -118,6 +118,7 @@ func main() {
 	app.log("INFO", line)
 	app.startImageUpdateLoop()
 	app.startAgentTrafficLoop()
+	app.startTelegramBotLoop()
 	go func() {
 		time.Sleep(2 * time.Second)
 		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
