@@ -39,8 +39,8 @@ walk(root);
 const pinnedLogBundle = path.join(root, 'assets', 'pinned-BkkQ4RGZ.js');
 if (fs.existsSync(pinnedLogBundle)) {
   const original = fs.readFileSync(pinnedLogBundle, 'utf8');
-  const oldCopy = 'document.body.appendChild(e),e.select(),document.execCommand("copy"),document.body.removeChild(e)';
-  const newCopy = 'document.body.appendChild(e),e.style.opacity="1",e.style.left="0",e.style.top="0",e.focus({preventScroll:!0}),e.select(),e.setSelectionRange(0,e.value.length),document.execCommand("copy"),document.body.removeChild(e)';
+  const oldCopy = 'catch{const e=document.createElement("textarea");e.value=t,e.style.position="fixed",e.style.opacity="0",document.body.appendChild(e),e.select(),document.execCommand("copy"),document.body.removeChild(e)}';
+  const newCopy = 'catch{const e=document.createElement("textarea"),c=document.querySelector(".v-overlay--active .v-overlay__content")||document.querySelector("[role=dialog]")||document.body;e.value=t,e.style.position="fixed",e.style.opacity="1",e.style.left="0",e.style.top="0",c.appendChild(e),e.focus({preventScroll:!0}),e.select(),e.setSelectionRange(0,e.value.length),document.execCommand("copy"),c.removeChild(e)}';
   if (original.includes(oldCopy)) fs.writeFileSync(pinnedLogBundle, original.replace(oldCopy, newCopy), 'utf8');
 }
 console.log(`[brand] rebranded ${changed} public files as DockWer`);
