@@ -177,25 +177,45 @@ func (a *App) registerDocker(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/compose/backup", func(w http.ResponseWriter, r *http.Request) {
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
-		_ = filepath.WalkDir(a.stackRoot, func(path string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			rel, e := filepath.Rel(a.stackRoot, path)
-			if e != nil {
-				return nil
-			}
-			rel = strings.ReplaceAll(filepath.ToSlash(rel), "\\", "/")
+		// Back up only Compose definitions and .env files. Stack roots can
+		// contain multi-gigabyte bind-mounted data directories; recursively
+		// zipping the whole root would block the request for minutes.
+		addFile := func(rel, path string) {
 			f, e := os.Open(path)
 			if e != nil {
-				return nil
+				return
 			}
-			if wtr, e := zw.Create(rel); e == nil {
+			if wtr, e := zw.Create(strings.ReplaceAll(filepath.ToSlash(rel), "\\", "/")); e == nil {
 				_, _ = io.Copy(wtr, f)
 			}
 			_ = f.Close()
-			return nil
-		})
+		}
+		seen := map[string]bool{}
+		for _, root := range a.composeRoots() {
+			entries, err := os.ReadDir(root)
+			if err != nil {
+				continue
+			}
+			for _, ent := range entries {
+				if !ent.IsDir() || strings.HasPrefix(ent.Name(), ".") || seen[ent.Name()] {
+					continue
+				}
+				dir := filepath.Join(root, ent.Name())
+				file := a.projectFile(dir, a.composeFilename())
+				if file == "" {
+					continue
+				}
+				seen[ent.Name()] = true
+				addFile(ent.Name()+"/"+filepath.Base(file), file)
+				envFile := filepath.Join(dir, ".env")
+				if _, err := os.Stat(envFile); err == nil {
+					addFile(ent.Name()+"/.env", envFile)
+				}
+			}
+		}
+		if p := a.composePublicEnvPath(); fileExists(p) {
+			addFile("public.env", p)
+		}
 		_ = zw.Close()
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", `attachment; filename="dockwer_compose_backup.zip"`)

@@ -76,6 +76,11 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}
+
 func httpErrorStatus(err error) int {
 	var he *HTTPError
 	if errors.As(err, &he) {
