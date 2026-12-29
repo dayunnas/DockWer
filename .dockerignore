@@ -4,5 +4,10 @@ research
 research-tools
 screens
 tests
+screens-real
+screens-real-demo
+backend/dockwer-go.exe
+backend/dockwer-go
+data-go-test
 *.log
 .git

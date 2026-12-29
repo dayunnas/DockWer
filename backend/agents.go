@@ -1,0 +1,496 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+)
+
+func (a *App) remoteAgentRequest(ctx context.Context, agent *Agent, method, path string, body []byte, timeout time.Duration) (int, []byte, error) {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	base := strings.TrimRight(agent.RemoteAddress, "/")
+	if !strings.HasPrefix(path, "/api/") {
+		path = "/api/v1" + path
+	}
+	var rdr io.Reader
+	if body != nil {
+		rdr = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, base+path, rdr)
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Authorization", "Bearer "+agent.Token)
+	req.Header.Set("X-API-Token", agent.Token)
+	client := &http.Client{Timeout: timeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	return resp.StatusCode, raw, nil
+}
+
+type agentProbeResult struct {
+	Online        bool
+	Authenticated bool
+	Stats         map[string]any
+	Error         string
+}
+
+func (a *App) probeAgent(agent *Agent, timeout time.Duration) agentProbeResult {
+	if !agent.Enabled {
+		return agentProbeResult{Error: "节点已禁用"}
+	}
+	status, raw, err := a.remoteAgentRequest(context.Background(), agent, "GET", "/system/stats", nil, timeout)
+	if err != nil {
+		return agentProbeResult{Error: err.Error()}
+	}
+	if status == 401 || status == 403 {
+		return agentProbeResult{Online: true, Error: "Token 认证失败"}
+	}
+	var j map[string]any
+	_ = json.Unmarshal(raw, &j)
+	if status == 200 && j != nil && j["success"] != false {
+		if data := mapValue(j["data"]); data != nil {
+			return agentProbeResult{Online: true, Authenticated: true, Stats: data}
+		}
+	}
+	msg := stringValue(j["message"])
+	if msg == "" {
+		msg = fmt.Sprintf("HTTP %d", status)
+	}
+	return agentProbeResult{Online: status > 0, Error: msg}
+}
+
+func trafficFromStats(stats map[string]any) map[string]any {
+	if stats == nil {
+		return map[string]any{"upload_bytes": 0, "download_bytes": 0, "upload_gb": 0.0, "download_gb": 0.0, "upload_speed": 0, "download_speed": 0, "total_upload": 0, "total_download": 0}
+	}
+	up := numberValue(stats["total_upload"])
+	down := numberValue(stats["total_download"])
+	return map[string]any{
+		"upload_bytes": up, "download_bytes": down,
+		"upload_gb": up / (1024 * 1024 * 1024), "download_gb": down / (1024 * 1024 * 1024),
+		"upload_speed": stats["upload_speed"], "download_speed": stats["download_speed"],
+		"total_upload": up, "total_download": down,
+	}
+}
+
+func agentToMap(ag Agent, online bool, traffic map[string]any, lastErr string) map[string]any {
+	return map[string]any{
+		"id": ag.ID, "name": ag.Name, "remote_address": ag.RemoteAddress, "homepage": ag.Homepage,
+		"token": ag.Token, "enabled": ag.Enabled, "type": ag.Type, "order": ag.Order, "meta": ag.Meta,
+		"transport": "http", "online": online, "traffic": traffic, "last_error": lastErr,
+	}
+}
+
+func normalizeAgentMeta(meta any) string {
+	if meta == nil || meta == "" {
+		return ""
+	}
+	switch v := meta.(type) {
+	case string:
+		var tmp any
+		if json.Unmarshal([]byte(v), &tmp) == nil {
+			b, _ := json.Marshal(tmp)
+			return string(b)
+		}
+		return ""
+	default:
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+}
+
+func (a *App) registerAgents(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/agent_management", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.RLock()
+		agents := append([]Agent(nil), a.state.Agents...)
+		a.mu.RUnlock()
+		sort.SliceStable(agents, func(i, j int) bool { return agents[i].Order < agents[j].Order })
+		type wrap struct {
+			idx int
+			ag  Agent
+		}
+		items := make([]wrap, len(agents))
+		for i, ag := range agents {
+			items[i] = wrap{i, ag}
+		}
+		results := make([]map[string]any, len(agents))
+		done := make(chan struct{}, len(agents))
+		for i, it := range items {
+			go func(i int, ag Agent) {
+				p := a.probeAgent(&ag, 2*time.Second)
+				results[i] = agentToMap(ag, p.Online && p.Authenticated, trafficFromStats(p.Stats), p.Error)
+				done <- struct{}{}
+			}(i, it.ag)
+		}
+		for range items {
+			<-done
+		}
+		writeOK(w, results, "获取成功")
+	})
+	mux.HandleFunc("POST /api/v1/agent_management", func(w http.ResponseWriter, r *http.Request) {
+		b := readBodyMap(r)
+		name := strings.TrimSpace(stringValue(b["name"]))
+		remote := strings.TrimRight(strings.TrimSpace(stringValue(b["remote_address"])), "/")
+		token := strings.TrimSpace(stringValue(b["token"]))
+		if name == "" {
+			writeFail(w, 400, "请填写 Agent 名称")
+			return
+		}
+		if !strings.HasPrefix(remote, "http://") && !strings.HasPrefix(remote, "https://") {
+			writeFail(w, 400, "远程地址必须以 http:// 或 https:// 开头")
+			return
+		}
+		if token == "" {
+			writeFail(w, 400, "请填写 Token")
+			return
+		}
+		id := strings.TrimSpace(stringValue(b["id"]))
+		if id == "" {
+			id = randomUUID()
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.getAgent(id) != nil {
+			writeFail(w, 409, "Agent ID 已存在")
+			return
+		}
+		for _, ag := range a.state.Agents {
+			if ag.Name == name {
+				writeFail(w, 409, "Agent 名称已存在")
+				return
+			}
+		}
+		order := 1
+		for _, ag := range a.state.Agents {
+			if ag.Order >= order {
+				order = ag.Order + 1
+			}
+		}
+		meta := normalizeAgentMeta(b["meta"])
+		if meta == "" {
+			meta = `{"price":0,"currency":"$","traffic_limit":0,"traffic_limit_type":"sum"}`
+		}
+		typ := "free"
+		if stringValue(b["type"]) == "paid" {
+			typ = "paid"
+		}
+		ag := Agent{
+			ID: id, Name: name, RemoteAddress: remote, Homepage: strings.TrimSpace(stringValue(b["homepage"])),
+			Token: token, Enabled: boolValue(b["enabled"], true), Type: typ, Order: order, Meta: meta,
+		}
+		a.state.Agents = append(a.state.Agents, ag)
+		_ = a.saveLocked()
+		a.log("INFO", fmt.Sprintf("新增 Agent 节点 %s (%s)", name, remote))
+		writeOK(w, agentToMap(ag, false, trafficFromStats(nil), ""), "Agent 创建成功")
+	})
+	mux.HandleFunc("PUT /api/v1/agent_management/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		b := readBodyMap(r)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		ag := a.getAgent(id)
+		if ag == nil {
+			writeFail(w, 404, "Agent 不存在")
+			return
+		}
+		if v, ok := b["name"].(string); ok {
+			name := strings.TrimSpace(v)
+			if name == "" {
+				writeFail(w, 400, "名称不能为空")
+				return
+			}
+			for _, other := range a.state.Agents {
+				if other.ID != ag.ID && other.Name == name {
+					writeFail(w, 409, "Agent 名称已存在")
+					return
+				}
+			}
+			ag.Name = name
+		}
+		if v, ok := b["remote_address"].(string); ok {
+			remote := strings.TrimRight(strings.TrimSpace(v), "/")
+			if !strings.HasPrefix(remote, "http://") && !strings.HasPrefix(remote, "https://") {
+				writeFail(w, 400, "远程地址格式不正确")
+				return
+			}
+			ag.RemoteAddress = remote
+		}
+		if v, ok := b["homepage"]; ok {
+			ag.Homepage = strings.TrimSpace(stringValue(v))
+		}
+		if v, ok := b["enabled"]; ok {
+			ag.Enabled = boolValue(v, false)
+		}
+		if v, ok := b["type"]; ok {
+			ag.Type = "free"
+			if stringValue(v) == "paid" {
+				ag.Type = "paid"
+			}
+		}
+		if v, ok := b["token"].(string); ok && v != "" {
+			ag.Token = strings.TrimSpace(v)
+		}
+		if v, ok := b["meta"]; ok {
+			if m := normalizeAgentMeta(v); m != "" {
+				ag.Meta = m
+			}
+		}
+		if v, ok := b["order"]; ok {
+			if n := int(numberValue(v)); n != 0 {
+				ag.Order = n
+			}
+		}
+		_ = a.saveLocked()
+		writeOK(w, agentToMap(*ag, false, trafficFromStats(nil), ""), "Agent 更新成功")
+	})
+	mux.HandleFunc("DELETE /api/v1/agent_management/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		idx := -1
+		for i := range a.state.Agents {
+			if a.state.Agents[i].ID == id {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			writeFail(w, 404, "Agent 不存在")
+			return
+		}
+		a.state.Agents = append(a.state.Agents[:idx], a.state.Agents[idx+1:]...)
+		_ = a.saveLocked()
+		writeMsg(w, "Agent 删除成功")
+	})
+	mux.HandleFunc("POST /api/v1/agent_management/orders/batch", func(w http.ResponseWriter, r *http.Request) {
+		b := readBodyMap(r)
+		a.mu.Lock()
+		for _, uv := range anySlice(b["updates"]) {
+			u := mapValue(uv)
+			if ag := a.getAgent(stringValue(u["id"])); ag != nil {
+				if n := int(numberValue(u["order"])); n != 0 {
+					ag.Order = n
+				}
+			}
+		}
+		_ = a.saveLocked()
+		a.mu.Unlock()
+		writeOK(w, map[string]any{"success": true}, "排序已保存")
+	})
+	mux.HandleFunc("POST /api/v1/agent_management/containers/batch-update", func(w http.ResponseWriter, r *http.Request) {
+		b := readBodyMap(r)
+		ids := stringSlice(b["agent_ids"])
+		results := make([]map[string]any, 0, len(ids))
+		okCount := 0
+		for _, id := range ids {
+			a.mu.RLock()
+			ag := a.getAgent(id)
+			var agCopy *Agent
+			if ag != nil {
+				cp := *ag
+				agCopy = &cp
+			}
+			a.mu.RUnlock()
+			if agCopy == nil {
+				results = append(results, map[string]any{"id": id, "ok": false, "error": "Agent 不存在"})
+				continue
+			}
+			status, raw, err := a.remoteAgentRequest(r.Context(), agCopy, "GET", "/containers/list", nil, 5*time.Second)
+			if err != nil || status != 200 {
+				msg := "请求失败"
+				if err != nil {
+					msg = err.Error()
+				} else {
+					var j map[string]any
+					_ = json.Unmarshal(raw, &j)
+					msg = firstNonEmpty(stringValue(j["message"]), fmt.Sprintf("HTTP %d", status))
+				}
+				results = append(results, map[string]any{"id": id, "ok": false, "error": msg})
+				continue
+			}
+			var j map[string]any
+			_ = json.Unmarshal(raw, &j)
+			count := len(anySlice(j["data"]))
+			results = append(results, map[string]any{"id": id, "ok": true, "count": count})
+			okCount++
+		}
+		writeOK(w, map[string]any{"results": results}, fmt.Sprintf("已同步 %d/%d 个 Agent 的容器列表", okCount, len(ids)))
+	})
+	mux.HandleFunc("POST /api/v1/agent_management/{id}/containers/update", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.RLock()
+		ag := a.getAgent(r.PathValue("id"))
+		var copyAg *Agent
+		if ag != nil {
+			cp := *ag
+			copyAg = &cp
+		}
+		a.mu.RUnlock()
+		if copyAg == nil {
+			writeFail(w, 404, "Agent 不存在")
+			return
+		}
+		if !copyAg.Enabled {
+			writeFail(w, 503, "Agent 已禁用，无法更新")
+			return
+		}
+		status, raw, err := a.remoteAgentRequest(r.Context(), copyAg, "GET", "/containers/list", nil, 5*time.Second)
+		if err != nil || status != 200 {
+			msg := "无法连接 Agent"
+			if err != nil {
+				msg = err.Error()
+			} else {
+				msg = fmt.Sprintf("Agent 返回 HTTP %d", status)
+			}
+			writeFail(w, 502, msg)
+			return
+		}
+		var j map[string]any
+		_ = json.Unmarshal(raw, &j)
+		data := anySlice(j["data"])
+		writeOK(w, map[string]any{"containers": data, "count": len(data)}, "容器列表已更新")
+	})
+	mux.HandleFunc("POST /api/v1/agent_management/{id}/test", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.RLock()
+		ag := a.getAgent(r.PathValue("id"))
+		var copyAg *Agent
+		if ag != nil {
+			cp := *ag
+			copyAg = &cp
+		}
+		a.mu.RUnlock()
+		if copyAg == nil {
+			writeFail(w, 404, "Agent 不存在")
+			return
+		}
+		p := a.probeAgent(copyAg, 4*time.Second)
+		msg := p.Error
+		if p.Online && p.Authenticated {
+			msg = fmt.Sprintf("连接成功，Token 认证通过 (%s)", copyAg.RemoteAddress)
+		} else if msg == "" {
+			msg = "Agent 不可达或认证失败"
+		}
+		writeOK(w, map[string]any{"reachable": p.Online, "authenticated": p.Authenticated, "message": msg}, msg)
+	})
+	mux.HandleFunc("GET /api/v1/agent_management/{id}/traffic/stats", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.RLock()
+		ag := a.getAgent(r.PathValue("id"))
+		var copyAg *Agent
+		if ag != nil {
+			cp := *ag
+			copyAg = &cp
+		}
+		a.mu.RUnlock()
+		if copyAg == nil {
+			writeFail(w, 404, "Agent 不存在")
+			return
+		}
+		p := a.probeAgent(copyAg, 4*time.Second)
+		if !p.Online {
+			writeFail(w, 503, "Agent 离线: "+p.Error)
+			return
+		}
+		if !p.Authenticated {
+			writeFail(w, 502, firstNonEmpty(p.Error, "Agent 认证失败"))
+			return
+		}
+		writeOK(w, trafficFromStats(p.Stats), "获取成功")
+	})
+	mux.HandleFunc("GET /api/v1/agent_management/{id}/traffic/daily", func(w http.ResponseWriter, r *http.Request) {
+		today := time.Now().Format("2006-01-02")
+		writeOK(w, map[string]any{"upload": []map[string]any{{"date": today, "gb": 0}}, "download": []map[string]any{{"date": today, "gb": 0}}}, "获取成功")
+	})
+
+	mux.HandleFunc("/api/v1/agents/{id}/", a.handleAgentProxy)
+}
+
+func (a *App) handleAgentProxy(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	a.mu.RLock()
+	ag := a.getAgent(id)
+	var copyAg *Agent
+	if ag != nil {
+		cp := *ag
+		copyAg = &cp
+	}
+	a.mu.RUnlock()
+	if copyAg == nil {
+		writeFail(w, 404, "Agent 不存在")
+		return
+	}
+	if !copyAg.Enabled {
+		writeFail(w, 503, "Agent 已禁用或离线")
+		return
+	}
+	prefix := "/api/v1/agents/" + id
+	suffix := strings.TrimPrefix(r.URL.Path, prefix)
+	if suffix == "/ssh/terminal" {
+		writeFail(w, 400, "终端请使用 WebSocket 连接")
+		return
+	}
+	target := strings.TrimRight(copyAg.RemoteAddress, "/") + "/api/v1" + suffix
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	var body io.Reader
+	if r.Method != "GET" && r.Method != "HEAD" {
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, target, body)
+	if err != nil {
+		writeFail(w, 502, "无法连接 Agent: "+err.Error())
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+copyAg.Token)
+	req.Header.Set("X-API-Token", copyAg.Token)
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		req.Header.Set("Content-Type", ct)
+	}
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		writeFail(w, 502, "无法连接 Agent: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	for _, h := range []string{"Content-Type", "Content-Disposition", "Cache-Control"} {
+		if v := resp.Header.Get(h); v != "" {
+			w.Header().Set(h, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+		flusher, _ := w.(http.Flusher)
+		buf := make([]byte, 4096)
+		for {
+			n, err := resp.Body.Read(buf)
+			if n > 0 {
+				_, _ = w.Write(buf[:n])
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
+	_, _ = io.Copy(w, resp.Body)
+}
