@@ -33,4 +33,14 @@ function walk(dir) {
   }
 }
 walk(root);
+// The original log viewer's execCommand fallback relies on select() focusing
+// the temporary textarea. On HTTP LAN origins some Edge builds keep focus on
+// the toolbar button, so force focus and selection explicitly.
+const pinnedLogBundle = path.join(root, 'assets', 'pinned-BkkQ4RGZ.js');
+if (fs.existsSync(pinnedLogBundle)) {
+  const original = fs.readFileSync(pinnedLogBundle, 'utf8');
+  const oldCopy = 'document.body.appendChild(e),e.select(),document.execCommand("copy"),document.body.removeChild(e)';
+  const newCopy = 'document.body.appendChild(e),e.style.opacity="1",e.style.left="0",e.style.top="0",e.focus({preventScroll:!0}),e.select(),e.setSelectionRange(0,e.value.length),document.execCommand("copy"),document.body.removeChild(e)';
+  if (original.includes(oldCopy)) fs.writeFileSync(pinnedLogBundle, original.replace(oldCopy, newCopy), 'utf8');
+}
 console.log(`[brand] rebranded ${changed} public files as DockWer`);

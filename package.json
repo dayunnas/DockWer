@@ -1,6 +1,6 @@
 {
   "name": "dockwer",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "private": true,
   "type": "module",
   "description": "DockWer — 全能 NAS 与 Docker 管理平台（DockTer 功能等价重实现）",
