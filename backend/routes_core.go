@@ -32,6 +32,10 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"token": a.signToken(username, a.state.Auth.Level), "username": username})
 	})
 	mux.HandleFunc("POST /api/v1/login/access-token", func(w http.ResponseWriter, r *http.Request) {
+		// The browser sends a multipart FormData login; API clients may send
+		// application/x-www-form-urlencoded. ParseForm alone handles only the
+		// latter, so accept both encodings.
+		_ = r.ParseMultipartForm(1 << 20)
 		_ = r.ParseForm()
 		username, password := r.FormValue("username"), r.FormValue("password")
 		a.mu.RLock()
