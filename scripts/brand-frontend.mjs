@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Rebrands the extracted DockTer web client into DockWer.
  * Only text tokens and the logo image files are changed; the functional bundle
@@ -33,15 +33,39 @@ function walk(dir) {
   }
 }
 walk(root);
-// The original log viewer's execCommand fallback relies on select() focusing
-// the temporary textarea. On HTTP LAN origins some Edge builds keep focus on
-// the toolbar button, so force focus and selection explicitly.
-const pinnedLogBundle = path.join(root, 'assets', 'pinned-BkkQ4RGZ.v150.js');
-if (fs.existsSync(pinnedLogBundle)) {
-  const original = fs.readFileSync(pinnedLogBundle, 'utf8');
-  const oldCopy = 'catch{const e=document.createElement("textarea");e.value=t,e.style.position="fixed",e.style.opacity="0",document.body.appendChild(e),e.select(),document.execCommand("copy"),document.body.removeChild(e)}';
-  const newCopy = 'catch{const e=document.createElement("textarea"),c=document.querySelector(".v-overlay--active .v-overlay__content")||document.querySelector("[role=dialog]")||document.body;e.value=t,e.style.position="fixed",e.style.opacity="1",e.style.left="0",e.style.top="0",c.appendChild(e),e.focus({preventScroll:!0}),e.select(),e.setSelectionRange(0,e.value.length),document.execCommand("copy"),c.removeChild(e)}';
-  if (original.includes(oldCopy)) fs.writeFileSync(pinnedLogBundle, original.replace(oldCopy, newCopy), 'utf8');
+const assetDir = path.join(root, 'assets');
+for (const name of fs.readdirSync(assetDir)) {
+  const file = path.join(assetDir, name);
+  if (!name.endsWith('.js')) continue;
+  let source = fs.readFileSync(file, 'utf8');
+  let next = source;
+  if (name.startsWith('default-')) {
+    next = next.replace('C=w("https://github.com")', 'C=w("https://github.com/dayunnas/DockWer")');
+  }
+  if (name.startsWith('pinned-BkkQ4RGZ')) {
+    // The log viewer's execCommand fallback must place and focus its temporary
+    // textarea inside the active Vuetify dialog on HTTP LAN origins.
+    const oldCopy = 'catch{const e=document.createElement("textarea");e.value=t,e.style.position="fixed",e.style.opacity="0",document.body.appendChild(e),e.select(),document.execCommand("copy"),document.body.removeChild(e)}';
+    const newCopy = 'catch{const e=document.createElement("textarea"),c=document.querySelector(".v-overlay--active .v-overlay__content")||document.querySelector("[role=dialog]")||document.body;e.value=t,e.style.position="fixed",e.style.opacity="1",e.style.left="0",e.style.top="0",c.appendChild(e),e.focus({preventScroll:!0}),e.select(),e.setSelectionRange(0,e.value.length),document.execCommand("copy"),c.removeChild(e)}';
+    next = next.replace(oldCopy, newCopy);
+  }
+  if (name.startsWith('icons-') && next.includes('Ve(Be.value,s=>')) {
+    // The app scrolls BODY, while the bundled virtualizer listens on window.
+    // Virtualization therefore only ever renders the first 17 rows. Icons are
+    // a small local collection; render the full filtered list directly.
+    const startMarker = 'g("div",{ref_key:"listContainerRef",ref:w,class:"virtual-icon-list"';
+    const endMarker = ']),_:1})]),_:1})]),_:1})]),_:1})):(_(),D(re,{key:1}';
+    const s = next.indexOf(startMarker);
+    const e = s >= 0 ? next.indexOf(endMarker, s) : -1;
+    if (s >= 0 && e >= 0) {
+      let block = next.slice(s, e);
+      block = block.replace('style:xe({height:`${Re.value}px`,position:"relative"})', 'style:{width:"100%",contain:"none"}');
+      block = block.replace('Ve(Be.value,s=>', 'Ve(j.value,s=>');
+      block = block.replace('key:s.icon.name,class:"virtual-icon-row",style:xe({position:"absolute",top:0,left:0,width:"100%",height:`${s.virtualRow.size}px`,transform:`translateY(${s.offsetY}px)`})', 'key:s.name,class:"virtual-icon-row",style:{position:"relative",height:"56px"}');
+      block = block.replaceAll('s.icon', 's');
+      next = next.slice(0, s) + block + next.slice(e);
+    }
+  }
+  if (next !== source) fs.writeFileSync(file, next, 'utf8');
 }
 console.log(`[brand] rebranded ${changed} public files as DockWer`);
-
