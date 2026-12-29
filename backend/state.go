@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,30 @@ type Group struct {
 	Icon      string `json:"icon"`
 	IconColor string `json:"icon_color"`
 	Hidden    bool   `json:"hidden"`
+}
+
+func (g Group) MarshalJSON() ([]byte, error) {
+	type groupAlias Group
+	return json.Marshal(struct {
+		ID string `json:"id"`
+		*groupAlias
+	}{ID: strconv.Itoa(g.ID), groupAlias: (*groupAlias)(&g)})
+}
+
+func (g *Group) UnmarshalJSON(b []byte) error {
+	type groupAlias Group
+	var aux struct {
+		ID json.RawMessage `json:"id"`
+		*groupAlias
+	}
+	aux.groupAlias = (*groupAlias)(g)
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	if len(aux.ID) > 0 {
+		g.ID, _ = strconv.Atoi(strings.Trim(string(aux.ID), `"`))
+	}
+	return nil
 }
 
 type Pinned struct {

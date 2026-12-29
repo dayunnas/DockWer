@@ -54,7 +54,7 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]any{"theme": theme})
 	})
 	mux.HandleFunc("GET /api/v1/system/app_version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, "DockWer 1.3.3-go")
+		writeJSON(w, 200, "DockWer 1.4.0-go")
 	})
 	mux.HandleFunc("GET /api/v1/system/settings/page_settings", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
@@ -137,7 +137,7 @@ func (a *App) registerCore(mux *http.ServeMux) {
 		if u.AvatarPath != nil && *u.AvatarPath != "" {
 			avatar = "/api/v1/user/avatar"
 		}
-		writeOK(w, map[string]any{"avatar": avatar, "id": 1, "level": firstNonEmpty(u.Level, "Professional"), "username": u.Username, "is_admin": true}, "获取用户信息成功")
+		writeOK(w, map[string]any{"avatar": avatar, "id": 1, "level": firstNonEmpty(u.Level, "Standard"), "username": u.Username}, "获取用户信息成功")
 	})
 	mux.HandleFunc("PUT /api/v1/user/info", func(w http.ResponseWriter, r *http.Request) {
 		b := readBodyMap(r)
