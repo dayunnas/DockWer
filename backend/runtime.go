@@ -1389,7 +1389,9 @@ func (a *App) startContainerUpdateTask(ctx context.Context, idOrName string, bod
 		}
 		a.tasks.Progress(task.ID, 65, "正在重建容器...")
 		a.tasks.Log(task.ID, fmt.Sprintf("更新容器 %s: %s -> %s", inspectName(inspect), stringValue(mapValue(inspect["Config"])["Image"]), targetImage))
-		if _, err := a.recreateContainer(ctx, inspect, map[string]any{}, targetImage, "", keepOld); err != nil {
+		// The HTTP request context is canceled as soon as the task id is
+		// returned; background work must outlive that request.
+		if _, err := a.recreateContainer(context.Background(), inspect, map[string]any{}, targetImage, "", keepOld); err != nil {
 			a.tasks.Finish(task.ID, "failed", err, "")
 			return
 		}

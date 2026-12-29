@@ -9,3 +9,7 @@ research-tools/
 *.tmp
 .DS_Store
 Thumbs.db
+backend/dockwer-go
+backend/dockwer-go.exe
+backend/dockwer-go.exe~
+data-go-test/
