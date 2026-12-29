@@ -1021,44 +1021,8 @@ func (a *App) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleRunUpdateNotification(w http.ResponseWriter, r *http.Request) {
-	a.checkImageUpdates(r.Context())
-	_, _ = a.syncContainers(r.Context())
-	a.mu.RLock()
-	targets := []ContainerCard{}
-	for _, c := range a.state.Containers {
-		if c.HasUpdate {
-			targets = append(targets, c)
-		}
-	}
-	total := len(a.state.Containers)
-	nc := mapValue(a.state.Settings["notify_config"])
-	tg := mapValue(nc["telegram"])
-	wc := mapValue(nc["wechat"])
-	a.mu.RUnlock()
-	sent, notifyErr := false, ""
-	if len(targets) > 0 {
-		lines := []string{}
-		for _, c := range targets {
-			lines = append(lines, "- "+c.Name+": "+c.Image)
-		}
-		msg := fmt.Sprintf("DockWer 发现 %d 个容器有可用更新:\n%s", len(targets), strings.Join(lines, "\n"))
-		if boolValue(tg["switch"], false) && stringValue(tg["bot_token"]) != "" && stringValue(tg["chat_id"]) != "" {
-			target := resolveTelegramChatID(stringValue(tg["bot_token"]), stringValue(tg["chat_id"]), stringValue(tg["user_id"]))
-			if err := a.sendTelegram(r.Context(), stringValue(tg["bot_token"]), target, msg); err == nil {
-				sent = true
-			} else {
-				notifyErr = err.Error()
-			}
-		}
-		if boolValue(wc["switch"], false) {
-			if err := a.sendWeChat(r.Context(), wc, msg); err == nil {
-				sent = true
-			} else {
-				notifyErr = err.Error()
-			}
-		}
-	}
-	writeOK(w, map[string]any{"checked": total, "updates": len(targets), "sent": sent, "notify_error": notifyErr}, fmt.Sprintf("更新检查完成，检查 %d 个容器，发现 %d 个更新", total, len(targets)))
+	res := a.runUpdateNotification(r.Context(), false, true)
+	writeOK(w, map[string]any{"checked": res.Checked, "updates": res.Updates, "sent": res.Sent, "notify_error": res.NotifyError}, fmt.Sprintf("更新检查完成，检查 %d 个容器，发现 %d 个更新", res.Checked, res.Updates))
 }
 
 func (a *App) handleRunAutoUpdate(w http.ResponseWriter, r *http.Request) {

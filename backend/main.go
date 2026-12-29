@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const dockWerVersion = "1.5.5"
+const dockWerVersion = "1.5.6"
 
 func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
 	publicDir := filepath.Join(a.rootDir, "public")
@@ -121,6 +121,7 @@ func main() {
 	app.startImageUpdateLoop()
 	app.startAgentTrafficLoop()
 	app.startTelegramBotLoop()
+	app.startDockerBotScheduler()
 	go func() {
 		time.Sleep(2 * time.Second)
 		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

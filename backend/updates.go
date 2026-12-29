@@ -354,6 +354,7 @@ func (a *App) clearContainerUpdateFlag(name, newID, imageRef string) {
 			c.HasUpdate = false
 		}
 	}
+	delete(a.state.UpdateNotified, name)
 	_ = a.saveLocked()
 	a.mu.Unlock()
 }

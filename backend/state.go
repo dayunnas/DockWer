@@ -201,6 +201,7 @@ type State struct {
 	ImportedFromDockter bool                                  `json:"_importedFromDockter,omitempty"`
 	AgentDailyTraffic   map[string]map[string]AgentTrafficDay `json:"agent_daily_traffic,omitempty"`
 	ImageUpgrades       map[string]bool                       `json:"image_upgrades,omitempty"`
+	UpdateNotified      map[string]bool                       `json:"update_notified,omitempty"`
 	ThemeNormalized     bool                                  `json:"_themeNormalized,omitempty"`
 }
 
