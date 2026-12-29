@@ -117,32 +117,32 @@
 </article>
 <article class="doc-section" id="doc-1-deploy"><h1>DockWer 部署指南</h1>
 <h2>概述</h2>
-<p>DockWer 是一套全能 NAS 与容器管理平台。它复用了 DockTer 1.0.2.37 的 Web 客户端与接口协议，并重新实现了后端、品牌标识与文档。你可以直接在装有 Node.js 的电脑或 NAS 上运行它，也可以按常规 Docker 项目的习惯进行容器化部署。</p>
+<p>DockWer 是一套全能 NAS 与容器管理平台。它复用了 DockTer 1.0.2.37 的 Web 客户端与接口协议，并使用 <strong>Go</strong> 重新实现了生产后端（<code>backend/</code>）、品牌标识与文档。推荐直接使用 Docker 镜像或编译 Go 静态二进制运行；旧 <code>server/</code> 下的 Node.js 实现仅保留为无 Docker 的界面演示预览。</p>
 <blockquote>
-<p><strong>关于运行模式</strong>：DockWer 默认 <code>DOCKWER_RUNTIME=auto</code>。检测到 <code>DOCKER_HOST</code> 或 <code>/var/run/docker.sock</code> 时启用<strong>真实运行时</strong>，通过 Docker Engine API、Docker CLI 与 Compose v2 操作宿主机上的真实容器、Compose 项目、镜像、网络、卷、日志与终端；没有 Docker 环境时自动回退到<strong>演示运行时</strong>（仅用于预览界面）。Docker 镜像部署默认配置为真实模式。</p>
+<p><strong>关于运行模式</strong>：Go 后端始终是真实运行时，通过 Docker Engine API、Docker CLI 与 Compose v2 操作宿主机上的真实容器、Compose 项目、镜像、网络、卷、日志与终端。Docker 镜像多阶段构建 Go 静态二进制，最终运行层为 Alpine + Docker CLI/Compose v2 插件。旧 Node 后端可设置 <code>DOCKWER_RUNTIME=demo</code> 作为无 Docker 的界面演示预览。</p>
 </blockquote>
 <h2>环境要求</h2>
 <ul>
-<li>Node.js 18 或更高版本（推荐 Node.js 20+）</li>
-<li>npm 9 或更高版本</li>
+<li>Go 1.23 或更高版本（仅本地编译后端时需要；Docker 镜像会自动构建）</li>
+<li>Node.js 20+ 与 npm 9+（可选，仅旧演示预览、品牌/文档脚本与浏览器测试）</li>
 <li>现代浏览器（Chrome、Edge、Firefox、Safari）</li>
-<li>真实模式：Docker Engine 与 Compose v2 插件（可访问 <code>/var/run/docker.sock</code> 或设置 <code>DOCKER_HOST</code>）</li>
+<li>生产模式：Docker Engine 与 Compose v2 插件（可访问 <code>/var/run/docker.sock</code> 或设置 <code>DOCKER_HOST</code>）</li>
 <li>可选：Docker 与 Docker Compose（用于容器化部署 DockWer 本身）</li>
 </ul>
-<h2>方式一：Node.js 直接运行</h2>
-<h3>1. 进入项目目录</h3>
+<h2>方式一：编译 Go 后端直接运行</h2>
+<h3>1. 进入后端目录并构建</h3>
 <pre><code class="language-bash">cd /path/to/DockWer
+cd backend
+go build -o ../dockwer-go .
+cd ..
 </code></pre>
-<h3>2. 安装依赖</h3>
-<pre><code class="language-bash">npm install
-</code></pre>
-<h3>3. 启动服务</h3>
-<pre><code class="language-bash">npm start
+<h3>2. 启动服务</h3>
+<pre><code class="language-bash">DOCKWER_STACK_DIR=/opt/compose DOCKWER_FILE_ROOT=/path/to/DockWer ./dockwer-go
 </code></pre>
 <p>启动后终端会显示：</p>
-<pre><code class="language-text">DockWer 已启动: http://localhost:9028  (模式: real)
+<pre><code class="language-text">DockWer Go backend started: http://localhost:9028 (mode: real, Go go1.23..., data: ./data)
 </code></pre>
-<h3>4. 访问并登录</h3>
+<h3>3. 访问并登录</h3>
 <p>在浏览器中打开：</p>
 <pre><code class="language-text">http://你的服务器IP:9028
 </code></pre>
@@ -151,6 +151,12 @@
 密码：password
 </code></pre>
 <p>为了安全，请在首次登录后前往<strong>设置 → 账号设置</strong>修改密码。</p>
+<h3>旧 Node.js 演示模式（可选）</h3>
+<p>没有 Docker 环境的电脑仍可运行旧 Node 后端预览界面：</p>
+<pre><code class="language-bash">npm install
+DOCKWER_RUNTIME=demo npm start
+</code></pre>
+<p>它读取 <code>data/state.json</code> 中的演示数据集，不代表生产后端；Docker 镜像默认不运行它。</p>
 <h2>配置项</h2>
 <p>通过环境变量调整启动行为：</p>
 <table>
@@ -174,12 +180,12 @@
 <tr>
 <td><code>DOCKWER_DATA_DIR</code></td>
 <td><code>./data</code></td>
-<td>数据目录，保存状态、文件、图标、背景、Compose 副本与日志</td>
+<td>数据目录，保存 <code>state.json</code>、图标、背景、上传文件与日志</td>
 </tr>
 <tr>
 <td><code>DOCKWER_RUNTIME</code></td>
-<td><code>auto</code></td>
-<td><code>auto</code> 自动检测、<code>real</code> 强制真实 Docker、<code>demo</code> 强制演示状态机</td>
+<td><code>real</code>（镜像）</td>
+<td>Go 后端始终真实运行；<code>demo</code> 仅适用于旧 Node 后端演示</td>
 </tr>
 <tr>
 <td><code>DOCKWER_STACK_DIR</code></td>
@@ -189,7 +195,7 @@
 <tr>
 <td><code>DOCKWER_FILE_ROOT</code></td>
 <td>应用工作目录（镜像内 <code>/app</code>）</td>
-<td>真实模式文件管理器的默认根目录</td>
+<td>文件管理器的默认根目录</td>
 </tr>
 <tr>
 <td><code>DOCKWER_COMPOSE_FILENAME</code></td>
@@ -201,14 +207,25 @@
 <td><code>dockwer</code></td>
 <td>DockWer 自身容器名，删除自身容器时提供保护</td>
 </tr>
+<tr>
+<td><code>DOCKWER_API_TOKEN</code></td>
+<td>空</td>
+<td>机器 API Token，用于主 DockWer 代理远程完整节点时的鉴权</td>
+</tr>
+<tr>
+<td><code>DOCKER_HOST</code></td>
+<td>空（默认 <code>/var/run/docker.sock</code>）</td>
+<td>Docker Engine API 地址；Go 后端原生支持 Unix socket 与 <code>tcp://</code></td>
+</tr>
 </tbody></table>
 <p>PowerShell 示例：</p>
 <pre><code class="language-powershell">$env:DOCKWER_PORT = &quot;9030&quot;
 $env:DOCKWER_DATA_DIR = &quot;D:\DockWerData&quot;
-npm start
+$env:DOCKWER_FILE_ROOT = &quot;D:\DockWerData\files&quot;
+.\dockwer-go.exe
 </code></pre>
 <p>Linux / macOS 示例：</p>
-<pre><code class="language-bash">DOCKWER_PORT=9030 DOCKWER_DATA_DIR=/volume1/docker/dockwer/data npm start
+<pre><code class="language-bash">DOCKWER_PORT=9030 DOCKWER_DATA_DIR=/app/data DOCKWER_STACK_DIR=/opt/compose ./dockwer-go
 </code></pre>
 <h2>数据目录说明</h2>
 <pre><code class="language-text">data/
@@ -230,7 +247,7 @@ docker compose logs -f dockwer
 <p>停止服务：</p>
 <pre><code class="language-bash">docker compose down
 </code></pre>
-<p>说明：项目内的 <code>docker-compose.yml</code> 用于运行 DockWer 本身，默认挂载 <code>/var/run/docker.sock:/var/run/docker.sock</code>、DockWer 数据卷与 Compose 项目卷。Dockerfile 基于 <code>node:22-alpine</code> 并内置 Docker CLI 与 Compose v2 插件。真实模式需要该 socket；若只做界面演示，可将 <code>DOCKWER_RUNTIME</code> 改为 <code>demo</code> 并移除 socket 挂载。</p>
+<p>说明：项目内的 <code>docker-compose.yml</code> 用于运行 DockWer 本身，默认挂载 <code>/var/run/docker.sock:/var/run/docker.sock</code>、DockWer 数据卷与 Compose 项目卷。Dockerfile 采用多阶段构建：<code>golang:1.23-alpine</code> 编译 Go 静态二进制，<code>docker:27-cli</code> 提供 Docker CLI，最终 <code>alpine:3.20</code> 镜像内置 Go 后端、Docker CLI 与 Compose v2 插件。Go 后端需要该 socket；无 Docker 的界面演示请使用旧 Node 后端的 <code>DOCKWER_RUNTIME=demo</code>。</p>
 <h2>完整远程 Agent 节点</h2>
 <p>在主 DockWer 的「Agent 节点」中可以把另一台 Docker 主机当作远程节点管理。完整远程能力（镜像、网络、卷、Compose、文件、日志与终端）由第二台 DockWer 节点提供：</p>
 <pre><code class="language-bash"># 在远程主机执行（需能访问 GHCR，Docker 守护进程可用）
@@ -271,8 +288,8 @@ bash agent/install-dockwer-node-docker.sh
 <p>停止服务，备份后删除 <code>data/state.json</code> 再重新启动，会恢复默认账号 <code>admin / password</code>（真实模式会重新从 Docker 同步真实容器；不会删除宿主机上的 Docker 资源）。如只需重置账号，请先备份 <code>data/</code> 目录。</p>
 <h3>Q：上传的文件保存在哪里？</h3>
 <p>真实模式下文件管理器直接操作 DockWer 容器 / 宿主进程可访问的真实文件系统（镜像内默认根目录 <code>/app</code>，可通过 <code>DOCKWER_FILE_ROOT</code> 调整），上传、编辑、重命名、复制、移动、删除和 ZIP 下载都会直接写入目标路径。演示模式下 <code>/</code> 才映射到 <code>data/files/</code>。</p>
-<h3>Q：如何恢复演示数据？</h3>
-<p>仅在 <code>DOCKWER_RUNTIME=demo</code> 时：停止服务，删除整个 <code>data/</code> 目录后重新执行 <code>npm start</code>，DockWer 会自动重新生成演示数据、内置图标与背景。</p>
+<h3>Q：如何恢复旧 Node 演示数据？</h3>
+<p>仅在旧 Node 后端的 <code>DOCKWER_RUNTIME=demo</code> 模式：停止服务，删除整个 <code>data/</code> 目录后重新执行 <code>npm start</code>，DockWer 会自动重新生成演示数据、内置图标与背景。Go 后端的 <code>data/state.json</code> 只保存设置、元数据、Agent 与日志，容器/镜像/网络/卷始终从 Docker 实时读取。</p>
 <h3>Q：真实模式下容器更新与设置保存会做什么？</h3>
 <p>修改容器标题、访问地址、分组、图标等元数据只更新 DockWer 的持久化元数据；修改端口、挂载卷、环境变量、命令、网络、特权模式、重启策略或资源限制时，会通过 Docker API 真实停止、重建并启动容器，并尽量保留原元数据与失败回滚。更新镜像会先拉取目标镜像，再重建容器。</p>
 <h3>Q：页面显示的语言与 DockTer 一致吗？</h3>

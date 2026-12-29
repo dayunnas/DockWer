@@ -2,10 +2,11 @@
 
 ## 运行前提
 
-先在项目根目录启动服务：
+生产后端为 Go。先在 `backend/` 编译并启动：
 
 ```bash
-npm start
+cd backend && go build -o ../dockwer-go . && cd ..
+DOCKWER_STACK_DIR=/opt/compose DOCKWER_FILE_ROOT=$PWD ./dockwer-go
 ```
 
 默认访问 `http://127.0.0.1:9028`。如改动端口，请设置环境变量 `DOCKWER_URL`，例如：
@@ -16,20 +17,20 @@ $env:DOCKWER_URL = "http://127.0.0.1:9030"
 
 ## 自动化测试
 
-### 1. 演示模式后端 API / SSE / WebSocket
+### 1. 旧 Node 演示模式后端 API / SSE / WebSocket
 
 ```bash
+npm install
 DOCKWER_RUNTIME=demo npm start
 npm test
 ```
 
-`tests/api.test.mjs` 覆盖 25 组接口：登录、用户、仪表盘导航、分组、自定义卡片、容器列表 / 详情 / 统计 / 启停 / 设置 / 元数据 / 更新任务 / Docker Run / 转 Compose、Compose 项目 CRUD / 环境变量替换 / 启停任务 / 备份、镜像拉取与清理、网络与卷 CRUD、Agent CRUD、图标与背景、文件管理沙箱、Docker / 通知 / 搜索设置、系统统计、日志 SSE、备份恢复与 WebSocket。
+`tests/api.test.mjs` 针对 `server/` 的旧 Node 演示后端，覆盖 25 组接口，仅用于历史兼容与无 Docker 界面预览回归。
 
 ### 2. 真实 Docker 集成
 
 ```bash
-# 在 Linux 或 Docker 容器中，确保可访问 /var/run/docker.sock
-DOCKWER_RUNTIME=real DOCKWER_STACK_DIR=/tmp/dockwer-stacks npm start
+# Go 后端需要可访问 Docker 守护进程（/var/run/docker.sock 或 DOCKER_HOST）
 DOCKWER_URL=http://127.0.0.1:9028 node tests/real-docker.mjs
 ```
 
@@ -51,7 +52,7 @@ DOCKWER_URL=http://127.0.0.1:9028 node tests/real-docker.mjs
 - 分组、元数据、自定义卡片、置顶、设置与系统备份
 - Agent 完整远程节点：Token 认证、列表在线状态、HTTP API 代理、系统统计 / 容器列表 / 设置代理、WebSocket 终端代理
 
-GitHub Actions `ci.yml` 的 `docker-integration` job 会构建 Docker 镜像，挂载真实 Docker socket 启动 DockWer，然后执行上述全部测试。
+GitHub Actions `ci.yml` 的 `docker-integration` job 会多阶段构建 Go Docker 镜像，挂载真实 Docker socket 启动主 DockWer 与第二个远程节点，然后执行上述全部测试。
 
 ### 3. 真实模式浏览器逐页验证
 
@@ -61,4 +62,4 @@ node tests/ui-real.mjs
 
 脚本使用 `playwright-core` 启动 Chromium（CI 中通过 `playwright-core/cli.js install --with-deps chromium` 安装），登录后访问 17 个路由并截图到 `screens-real/`，检查页面错误、控制台错误、4xx / 5xx 请求与页面文本。GitHub Actions 会同时上传截图 artifact `dockwer-real-ui-screens`。
 
-演示模式仍可使用本地 Edge 运行 `tests/ui-smoke.mjs` 与 `tests/ui-pages.mjs`。
+旧 Node 演示模式仍可使用本地 Edge 运行 `tests/ui-smoke.mjs` 与 `tests/ui-pages.mjs`。

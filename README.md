@@ -5,7 +5,7 @@
 [![GitHub](https://img.shields.io/badge/GitHub-dayunnas%2FDockWer-181717?logo=github)](https://github.com/dayunnas/DockWer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-5eead4.svg)](LICENSE)
 
-**DockWer** 是对 DockTer 进行逆向分析后完成的功能重实现：保留 DockTer 1.0.2.37 的管理界面、中文文案与交互流程，替换为原创的 **DockWer** 品牌、灯塔「W」Logo、自研 Node.js 后端、文档站与部署脚本。后端通过 Docker Engine API、Docker CLI 与 Docker Compose v2 真实管理宿主机上的容器、镜像、网络、卷与 Compose 项目。
+**DockWer** 是对 DockTer 进行逆向分析后完成的功能重实现：保留 DockTer 1.0.2.37 的管理界面、中文文案与交互流程，替换为原创的 **DockWer** 品牌、灯塔「W」Logo、自研 **Go 后端**（`backend/`）、文档站与部署脚本。Go 后端通过 Docker Engine API、Docker CLI 与 Docker Compose v2 真实管理宿主机上的容器、镜像、网络、卷与 Compose 项目；`server/` 下的旧 Node.js 实现保留为无 Docker 的界面演示预览与历史兼容层。
 
 > 本项目仅用于学习、研究与合法的自托管场景。请勿用于任何违法违规用途。
 
@@ -56,18 +56,21 @@ DockWer 与 DockTer 保持内容和功能一致，涵盖 6 大核心模块及完
 
 ### 环境要求
 
-- Node.js 20+（Docker 镜像使用 Node.js 22）
+- Go 1.23+（Docker 镜像多阶段构建，最终镜像为 Alpine + Go 静态二进制）
+- Docker Engine 与 Compose v2（生产真实模式）
+- 可选：Node.js 20+ 与 npm（仅运行旧 Node 演示预览、前端品牌/文档脚本与 Playwright 测试）
 - npm 9+
 - 现代浏览器（Chrome / Edge / Firefox / Safari）
-- 真实模式：Docker Engine 与 Compose v2；无 Docker 环境时自动回退到界面演示模式
 
 ### 启动
 
 ```bash
 git clone https://github.com/dayunnas/DockWer.git
 cd DockWer
-npm install
-npm start
+cd backend
+go build -o ../dockwer-go .
+cd ..
+sudo DOCKWER_STACK_DIR=/opt/compose ./dockwer-go
 ```
 
 打开 **http://localhost:9028**
@@ -77,10 +80,10 @@ npm start
 默认密码：password
 ```
 
-首次登录后可在「设置 → 账号设置」修改密码。运行时会自动选择：
+首次登录后可在「设置 → 账号设置」修改密码。后端说明：
 
-- **真实模式（real）**：检测到 `DOCKER_HOST` 或 `/var/run/docker.sock` 时启用，容器 / Compose / 镜像 / 网络 / 卷 / 日志 / 终端 / 任务 / 文件管理全部执行真实操作。Docker 镜像部署默认运行于该模式。
-- **演示模式（demo）**：没有 Docker 守护进程时自动启用，使用 `data/state.json` 中的演示数据集，仅用于预览界面；可设置 `DOCKWER_RUNTIME=demo` 强制启用。
+- **Go 后端（生产，推荐）**：`backend/` 编译出的 `dockwer-go` 二进制；真实 Docker 运行时，所有容器 / Compose / 镜像 / 网络 / 卷 / 日志 / 终端 / 任务 / 文件管理 / Agent 代理均由 Go 服务处理。Docker 镜像默认运行它。
+- **Node.js 旧后端（仅演示）**：`npm install && npm start` 启动 `server/index.js`；无 Docker 时使用 `data/state.json` 演示数据集，仅用于本地界面预览。演示模式需要 `DOCKWER_RUNTIME=demo` 强制启用。
 
 数据与配置持久化在 `./data/` 或 `DOCKWER_DATA_DIR` 中，Compose 项目保存在 `DOCKWER_STACK_DIR`（默认 `data/compose`，Docker 镜像为 `/opt/compose`）。
 
@@ -123,10 +126,10 @@ npm start
 └───────────────┬──────────────────────────────┬──────────────┘
                 │ REST /api/v1                 │ SSE + WebSocket
 ┌───────────────▼──────────────────────────────▼──────────────┐
-│  DockWer Server (Node.js ESM, server/)                      │
-│  Express 路由 · JWT 鉴权 · Multer 上传 · ws 服务             │
-│  RealTaskManager · dockerode · Docker CLI · Compose v2      │
-│  真实容器 / 镜像 / 网络 / 卷 / 文件系统 · 真实日志与终端    │
+│  DockWer Go Server (backend/, net/http + Gorilla WebSocket) │
+│  JWT/API Token · bcrypt · Docker Engine API (raw v1.41)     │
+│  TaskManager · Docker CLI · Compose v2 · `/proc` 统计       │
+│  真实容器 / 镜像 / 网络 / 卷 / 文件系统 · 日志与 exec TTY   │
 └───────────────┬─────────────────────────────────────────────┘
                 │ Docker Engine API / CLI / 持久化 JSON / 文件系统
         ┌───────▼────────┐         ┌─────────────────────────┐
@@ -140,29 +143,26 @@ npm start
 
 | 文件 | 职责 |
 | --- | --- |
-| [server/index.js](server/index.js) | 应用装配、静态资源、SPA 回退、鉴权、错误处理、启动 |
-| [server/seed.js](server/seed.js) | 演示数据、内置图标、背景与文件空间种子 |
-| [server/store.js](server/store.js) | 状态持久化、容器元数据、Compose、统计指标、设置读写 |
-| [server/tasks.js](server/tasks.js) | 演示模式任务状态机与 SSE 流 |
-| [server/logs.js](server/logs.js) | 容器与 Compose 日志生成 |
-| [server/routes/core.js](server/routes/core.js) | 登录、用户、分组、导航、置顶、图标、背景、系统、日志、备份 |
-| [server/routes/docker.js](server/routes/docker.js) | 演示模式容器、Compose、镜像、网络、存储卷 |
-| [server/routes/agents.js](server/routes/agents.js) | 演示模式 Agent 节点、流量、系统统计 |
-| [server/routes/files.js](server/routes/files.js) | 演示模式虚拟文件空间与上传 / 下载 |
-| [server/real/docker.js](server/real/docker.js) | 真实 Docker Runtime：dockerode、Docker CLI、Compose v2、真实容器重建与更新 |
-| [server/real/tasks.js](server/real/tasks.js) | 真实子进程任务、日志与原始 SSE 事件协议 |
-| [server/real/routes-docker.js](server/real/routes-docker.js) | 真实容器 / Compose / 镜像 / 网络 / 卷 REST 接口 |
-| [server/real/routes-files.js](server/real/routes-files.js) | 真实文件系统浏览、上传、下载、ZIP、复制 / 移动与删除 |
-| [server/real/ws.js](server/real/ws.js) | 真实 Docker 日志、容器 exec TTY、Compose 日志与本地终端 WebSocket |
-| [server/real/system.js](server/real/system.js) | 从 `/proc`、`statfs` 与 `os` 读取真实系统统计 |
-| [server/real/routes-agents.js](server/real/routes-agents.js) | Agent Token 探活、真实系统监控与 HTTP 代理 |
-| [server/auth.js](server/auth.js) | HMAC-SHA256 JWT 签发 / 校验、bcrypt 密码校验与迁移 |
+| [backend/main.go](backend/main.go) | Go 服务入口、路由装配、静态资源与 SPA 回退 |
+| [backend/state.go](backend/state.go) | `state.json` 持久化、默认设置、分组/卡片/Agent 元数据、日志 |
+| [backend/auth.go](backend/auth.go) | HMAC-SHA256 JWT、bcrypt 密码校验与迁移、机器 API Token、鉴权中间件 |
+| [backend/docker_client.go](backend/docker_client.go) | 原生 Docker Engine API v1.41 客户端（Unix socket / TCP）、stats、exec hijack、镜像/网络/卷 |
+| [backend/runtime.go](backend/runtime.go) | 真实容器同步、创建/重建/更新、to-compose、任务、镜像/网络/卷高层操作 |
+| [backend/compose.go](backend/compose.go) | Compose 项目扫描、YAML/.env、环境变量替换、Docker Compose v2 任务、备份 |
+| [backend/tasks.go](backend/tasks.go) | 真实子进程任务管理、原版 SSE 事件协议与日志 |
+| [backend/routes_core.go](backend/routes_core.go) | 登录、用户、分组、导航、置顶、设置、图标、背景、系统、备份、日志 SSE |
+| [backend/routes_docker.go](backend/routes_docker.go) | 容器 / Compose / 镜像 / 网络 / 卷 REST 接口 |
+| [backend/files.go](backend/files.go) | 真实文件系统浏览、上传、下载、ZIP、复制 / 移动与删除 |
+| [backend/ws.go](backend/ws.go) | Docker 日志、容器 exec TTY、Compose 日志、本地终端与 Agent WebSocket 代理 |
+| [backend/system_linux.go](backend/system_linux.go) | 从 `/proc`、`statfs` 读取真实系统统计 |
+| [backend/agents.go](backend/agents.go) | Agent CRUD、Token 探活、系统监控、HTTP 代理 |
+| [server/](server/) | 旧 Node.js 后端，仅作无 Docker 界面演示与历史兼容 |
 
 ## 🔐 安全设计
 
 - 除登录、主题、版本与静态图标 / 背景外，所有 `/api/v1/*` 接口均校验 `Authorization: Bearer <token>` 或查询参数 `token`。
 - 密码使用 bcrypt 哈希保存（兼容旧版 SHA-256 状态文件的校验迁移）；JWT 密钥首次启动随机生成并持久化。
-- 真实模式的文件管理器直接浏览 DockWer 所在容器 / 宿主进程可访问的真实文件系统（Docker 部署中为容器内 `/app` 与已挂载目录）；`DOCKWER_FILE_ROOT` 可指定默认根目录。演示模式仍使用 `data/files/` 沙箱。
+- Go 后端的文件管理器直接浏览容器 / 宿主进程可访问的真实文件系统（Docker 部署中为容器内 `/app` 与已挂载目录）；`DOCKWER_FILE_ROOT` 可指定默认根目录。旧 Node 演示模式仍使用 `data/files/` 沙箱。
 - 上传限制为单文件 512MB、最多 200 个文件；图标上限 10MB、网页抓取上限 2MB。
 - 容器终端通过 Docker exec TTY 实时连接真实容器 shell；容器日志与 Compose 日志由 `docker logs` / `docker compose logs` 流式读取。
 - 容器 settings 中修改端口、卷、环境变量、命令、网络、特权模式或资源限制会真实重建容器并保留元数据与回滚路径；更新镜像会真实拉取并重建。
@@ -182,10 +182,10 @@ node tests/real-docker.mjs    # 真实 Docker 集成测试（需 DOCKWER_URL 指
 
 本次实现验证结果（GitHub Actions Ubuntu runner + 真实 `/var/run/docker.sock`）：
 
-- 演示模式后端 API / SSE / WebSocket：**25 / 25 组通过**
-- 真实 Docker 集成：**15 / 15 组通过**，覆盖真实 Docker Run、启停重启、元数据与重建、镜像更新、镜像拉取 / 删除 / 清理、Compose 创建 / 环境变量替换 / 启动 / 日志 / 停止 / 删除 / 备份、网络与卷 CRUD、真实文件上传 / 读写 / ZIP / 复制、容器日志与终端 WebSocket，以及完整远程 Agent 节点的 Token 认证、HTTP 代理与 WebSocket 终端代理
-- 真实模式浏览器逐页遍历：**17 / 17 个路由加载成功，0 页面错误、0 失败请求**
-- 真实模式的容器列表、统计、任务 SSE、Compose 日志、CLI 与 Compose 插件均在 CI 中实际验证
+- Go 后端真实 Docker 集成：**15 / 15 步通过**，覆盖真实 Docker Run、启停重启、元数据与重建、镜像更新、镜像拉取 / 删除 / 清理、Compose 创建 / 环境变量替换 / 启动 / 日志 / 停止 / 删除 / 备份、网络与卷 CRUD、真实文件上传 / 读写 / ZIP / 复制、容器日志与终端 WebSocket，以及完整远程 Agent 节点的 Token 认证、HTTP 代理与 WebSocket 终端代理
+- Go 后端真实模式浏览器逐页遍历：**17 / 17 个路由加载成功，0 页面错误、0 未处理请求**
+- 旧 Node 演示后端 API / SSE / WebSocket：**25 / 25 组通过**（历史兼容）
+- Go 镜像多阶段构建、Docker CLI 与 Compose v2 插件、健康检查均在 CI 中实际验证
 
 完整测试说明见 [tests/README.md](tests/README.md)。
 
@@ -248,22 +248,23 @@ npm install
 npm start
 ```
 
-Docker 镜像由 GitHub Actions 自动构建并发布到 GitHub Container Registry：<https://github.com/dayunnas/DockWer/pkgs/container/dockwer>。
+Docker 镜像由 GitHub Actions 多阶段构建（Go 1.23 编译静态二进制 + Docker CLI/Compose v2 插件 + Alpine 运行层）并发布到 GitHub Container Registry：<https://github.com/dayunnas/DockWer/pkgs/container/dockwer>。
 
-> `DOCKWER_RUNTIME=auto`（默认）在检测到 `/var/run/docker.sock` 或 `DOCKER_HOST` 时使用真实运行时；无 Docker 的机器自动回退到演示运行时。`DOCKWER_RUNTIME=real` 可强制真实模式（Docker 镜像中已设置），`DOCKWER_RUNTIME=demo` 可强制演示模式。CI 的 `Real Docker integration` job 会在真实 Docker 守护进程上验证容器、Compose、镜像、网络、卷、文件系统、日志与终端。
+> Go 后端始终使用真实 Docker 运行时（读取 `DOCKER_HOST` 或 `/var/run/docker.sock`）；Docker 镜像默认 `DOCKWER_RUNTIME=real`。旧 Node 后端支持 `DOCKWER_RUNTIME=auto/demo/real`，仅用于无 Docker 界面演示或历史兼容。CI 的 `Real Docker integration` job 会构建 Go 镜像并在真实 Docker 守护进程上验证容器、Compose、镜像、网络、卷、文件系统、日志、终端与远程 Agent 节点。
 
 ## 📁 目录结构
 
 ```text
 DockWer/
 ├── agent/                 # 远程节点服务与安装脚本
+├── backend/               # Go 后端（生产运行时）
 ├── brand/                 # 原创 Logo 源文件与 PNG 导出
 ├── data/                  # 运行数据（首次启动自动生成）
 ├── docs-src/              # Wiki 文档 Markdown 源
 ├── docs/                  # 逆向工程报告
 ├── public/                # 管理客户端（DockWer 品牌化后的编译产物）
 ├── scripts/               # 品牌替换 / Logo 生成 / 文档构建脚本
-├── server/                # Node.js 后端
+├── server/                # 旧 Node.js 演示后端（历史兼容）
 ├── site/                  # 官网首页与 Wiki 文档站
 ├── screens/               # 实际运行截图
 ├── tests/                 # API 与浏览器自动化测试
@@ -278,6 +279,7 @@ DockWer/
 
 ## ⚠️ 已知边界
 
-- 真实模式需要 DockWer 进程或容器能够访问 Docker 守护进程（推荐挂载 `/var/run/docker.sock`），并遵守“容器内路径 = 宿主机路径”的 Compose 相对挂载约定。
+- Go 后端需要能够访问 Docker 守护进程（推荐挂载 `/var/run/docker.sock` 或设置 `DOCKER_HOST`），并遵守“容器内路径 = 宿主机路径”的 Compose 相对挂载约定。
 - 轻量 `agent/dockwer-agent.mjs` 仅提供健康检查、系统统计、容器列表与启停；需要完整远程管理能力时，请使用 `agent/install-dockwer-node-docker.sh` 把 DockWer 作为完整节点部署，并在主界面用节点 URL + `DOCKWER_API_TOKEN` 注册。远程节点代理支持 `/api/v1/*` 与 WebSocket（日志 / exec / 终端）。
 - 截图中包含演示数据，仅用于界面展示；真实模式的界面验证截图见 GitHub Actions 的 `dockwer-real-ui-screens` artifact。
+- `server/` 的 Node.js 实现不再作为生产后端镜像入口，仅保留用于无 Docker 的界面演示预览、历史状态迁移参考与既有演示测试。
