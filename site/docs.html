@@ -248,6 +248,20 @@ docker compose logs -f dockwer
 <pre><code class="language-bash">docker compose down
 </code></pre>
 <p>说明：项目内的 <code>docker-compose.yml</code> 用于运行 DockWer 本身，默认挂载 <code>/var/run/docker.sock:/var/run/docker.sock</code>、DockWer 数据卷与 Compose 项目卷。Dockerfile 采用多阶段构建：<code>golang:1.23-alpine</code> 编译 Go 静态二进制，<code>docker:27-cli</code> 提供 Docker CLI，最终 <code>alpine:3.20</code> 镜像内置 Go 后端、Docker CLI 与 Compose v2 插件。Go 后端需要该 socket；无 Docker 的界面演示请使用旧 Node 后端的 <code>DOCKWER_RUNTIME=demo</code>。</p>
+<h2>从 DockTer 迁移与并排运行</h2>
+<p>如果设备上已经安装了 DockTer，可让 DockWer 使用不同端口并排运行（例如 DockTer 保持 9028，DockWer 使用 9030）：</p>
+<pre><code class="language-bash"># fnOS 示例，实际路径按你的安装目录调整
+docker compose -f docker-compose.fnos.yml up -d
+</code></pre>
+<p><code>docker-compose.fnos.yml</code> 会：</p>
+<ul>
+<li>将宿主机 <code>9030</code> 映射到 DockWer 容器 <code>9028</code></li>
+<li>挂载 <code>/etc/docker</code> 与 <code>/var/run/docker.sock</code></li>
+<li>将 <code>/vol1/1000/Docker/dockter/config</code> 只读挂载到 <code>/dockter-import</code>，通过 <code>DOCKWER_IMPORT_DOCKTER_DIR=/dockter-import</code> 首次启动导入 <code>config.json</code> 与 <code>dockter.db</code></li>
+<li>将 <code>/vol2/1000/Nvme/docker</code> 挂载到 <code>/opt/compose</code>，并通过 <code>HOST_STACK_DIR=/vol2/1000/Nvme/docker</code> 映射 Compose 项目目录，以管理现有项目的相对绑定挂载</li>
+<li>将 <code>/vol1/1000/Docker</code> 挂载到 <code>/opt/compose-vol1</code>，通过 <code>DOCKWER_EXTEND_STACK_DIRS=/opt/compose-vol1</code> 扫描额外的 Compose 项目</li>
+</ul>
+<p>导入内容包括用户账号、分组、容器卡片元数据、自定义卡片、Agent、Compose 图标、置顶、搜索设置、页面设置与 <code>network_detection</code>。导入完成后状态会标记 <code>_importedFromDockter=true</code>，重启不会重复覆盖；DockTer 的许可证不会被复制。</p>
 <h2>完整远程 Agent 节点</h2>
 <p>在主 DockWer 的「Agent 节点」中可以把另一台 Docker 主机当作远程节点管理。完整远程能力（镜像、网络、卷、Compose、文件、日志与终端）由第二台 DockWer 节点提供：</p>
 <pre><code class="language-bash"># 在远程主机执行（需能访问 GHCR，Docker 守护进程可用）

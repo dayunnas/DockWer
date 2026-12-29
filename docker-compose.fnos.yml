@@ -18,6 +18,7 @@ services:
       - DOCKWER_SELF_CONTAINER=dockwer
       # One-shot import from DockTer's config directory (config.json + dockter.db)
       - DOCKWER_IMPORT_DOCKTER_DIR=/dockter-import
+      - DOCKWER_EXTEND_STACK_DIRS=/opt/compose-vol1
     volumes:
       # Host paths on the fnOS device from the live DockTer deployment:
       - /vol2/1000/Nvme/docker/dockwer/data:/app/data
@@ -26,6 +27,7 @@ services:
       - /etc/docker:/etc/docker:rw
       # Mount the same stack root to manage existing Compose projects:
       - /vol2/1000/Nvme/docker:/opt/compose
+      - /vol1/1000/Docker:/opt/compose-vol1:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9028/api/v1/system/theme >/dev/null || exit 1"]
       interval: 30s

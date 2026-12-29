@@ -432,6 +432,22 @@ await step('Groups, metadata, custom cards, pinned and settings parity', async (
   assert.equal(backup.buf.subarray(0, 2).toString(), 'PK');
 });
 
+await step('Docker daemon config and theme contract parity', async () => {
+  const theme = await request('/system/theme', { expect: 200 });
+  assert.equal(theme.body.theme, 'dark');
+  const daemon = await request('/docker_daemon/config', { expect: 200 });
+  assert.equal(daemon.body.success, true);
+  assert.ok(Array.isArray(daemon.body.data.registry_mirrors));
+  const saved = await request('/docker_daemon/config', {
+    method: 'POST',
+    body: { registry_mirrors: [{ url: 'https://mirror.example.test' }], proxy: { enabled: false } },
+    expect: 200,
+  });
+  assert.equal(saved.body.success, true);
+  const after = await request('/docker_daemon/config', { expect: 200 });
+  assert.equal(after.body.data.registry_mirrors[0].url, 'https://mirror.example.test');
+});
+
 if (process.env.DOCKWER_NODE_URL && process.env.DOCKWER_NODE_TOKEN) {
   await step('Agent full remote node: token auth, HTTP proxy and WebSocket terminal proxy', async () => {
     const created = await request('/agent_management', {

@@ -117,6 +117,22 @@ func (a *App) composeRoots() []string {
 			roots = append(roots, s)
 		}
 	}
+	if raw := os.Getenv("DOCKWER_EXTEND_STACK_DIRS"); raw != "" {
+		for _, s := range strings.FieldsFunc(raw, func(r rune) bool { return r == ':' || r == ';' || r == ',' }) {
+			s = strings.TrimSpace(s)
+			if s == "" {
+				continue
+			}
+			if !filepath.IsAbs(s) {
+				s = filepath.Join(a.stackRoot, s)
+			}
+			s = filepath.Clean(s)
+			if !seen[s] {
+				seen[s] = true
+				roots = append(roots, s)
+			}
+		}
+	}
 	return roots
 }
 

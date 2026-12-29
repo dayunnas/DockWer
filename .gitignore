@@ -13,3 +13,4 @@ backend/dockwer-go
 backend/dockwer-go.exe
 backend/dockwer-go.exe~
 data-go-test/
+data-go-migrate-test/

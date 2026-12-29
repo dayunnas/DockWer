@@ -87,6 +87,14 @@ sudo DOCKWER_STACK_DIR=/opt/compose ./dockwer-go
 
 数据与配置持久化在 `./data/` 或 `DOCKWER_DATA_DIR` 中，Compose 项目保存在 `DOCKWER_STACK_DIR`（默认 `data/compose`，Docker 镜像为 `/opt/compose`）。
 
+### DockTer 数据导入与已有 Compose 项目
+
+- `DOCKWER_IMPORT_DOCKTER_DIR=/dockter-import`：首次启动时从挂载的 DockTer 配置目录读取 `config.json` 与 `dockter.db`，导入用户、分组、容器卡片元数据、自定义卡片、Agent、Compose 图标、置顶、页面设置与 network_detection，并保留重复启动幂等。
+- `DOCKWER_EXTEND_STACK_DIRS`：以冒号/逗号分隔的额外 Compose 项目根目录；与 `DOCKWER_STACK_DIR` 一起扫描。
+- `HOST_STACK_DIR`：当 Compose 项目目录在容器内为 `/opt/compose`、宿主机路径不同时，用它把 `--project-directory` 映射回宿主机路径，保证相对绑定挂载正确。
+- Docker daemon 设置页现在读写真实 `/etc/docker/daemon.json`（registry-mirrors / proxy），容器内无法自动重启宿主 Docker 时会明确提示手动重启。
+- 镜像更新检查通过 `docker manifest inspect --verbose` 对比本地 RepoDigest，并写入容器的 `has_update`；Docker Bot 通知支持 Telegram 与企业微信。
+
 ### 官网与文档
 
 - 官网首页：<http://localhost:9028/home>
@@ -249,6 +257,8 @@ npm start
 ```
 
 Docker 镜像由 GitHub Actions 多阶段构建（Go 1.23 编译静态二进制 + Docker CLI/Compose v2 插件 + Alpine 运行层）并发布到 GitHub Container Registry：<https://github.com/dayunnas/DockWer/pkgs/container/dockwer>。
+
+飞牛 OS 与 DockTer 并排运行时使用 `docker-compose.fnos.yml`（host 9030，DockTer 保留 9028）。它会挂载 DockTer 配置目录做一次性导入，并把 `/vol2/1000/Nvme/docker` 与 `/vol1/1000/Docker` 作为 Compose 项目根目录，因此能直接看到比 DockTer 默认挂载更多的现有项目。
 
 > Go 后端始终使用真实 Docker 运行时（读取 `DOCKER_HOST` 或 `/var/run/docker.sock`）；Docker 镜像默认 `DOCKWER_RUNTIME=real`。旧 Node 后端支持 `DOCKWER_RUNTIME=auto/demo/real`，仅用于无 Docker 界面演示或历史兼容。CI 的 `Real Docker integration` job 会构建 Go 镜像并在真实 Docker 守护进程上验证容器、Compose、镜像、网络、卷、文件系统、日志、终端与远程 Agent 节点。
 
