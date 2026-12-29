@@ -386,12 +386,12 @@ func (a *App) registerDocker(mux *http.ServeMux) {
 				successCount++
 			}
 		}
-		msg := failed[0]["error"]
+		msg := any("未删除任何镜像")
+		if len(failed) > 0 {
+			msg = failed[0]["error"]
+		}
 		if successCount > 0 {
 			msg = fmt.Sprintf("成功删除 %d 个镜像", successCount)
-		}
-		if msg == nil {
-			msg = "未删除任何镜像"
 		}
 		writeJSON(w, 200, map[string]any{"data": map[string]any{"fail_count": len(failed), "failed_images": failed, "success_count": successCount}, "message": msg, "success": successCount > 0})
 	})
