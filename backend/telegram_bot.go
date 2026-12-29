@@ -16,7 +16,7 @@ import (
 type telegramCommandMenu []map[string]string
 
 var dockwerBotCommands = telegramCommandMenu{
-	{"command": "dockter", "description": "Docker管理"},
+	{"command": "dockwer", "description": "Docker管理"},
 	{"command": "lets_update", "description": "Let's Update（更新所有有更新的容器）"},
 	{"command": "check_update_all", "description": "检查所有容器更新"},
 	{"command": "search", "description": "搜索容器日志"},
@@ -36,27 +36,57 @@ func (a *App) telegramConfig() (token, chatID, userID string, enabled bool) {
 	return stringValue(tg["bot_token"]), stringValue(tg["chat_id"]), stringValue(tg["user_id"]), boolValue(tg["switch"], false)
 }
 
-func (a *App) registerTelegramCommands(ctx context.Context, token string) error {
-	body, _ := json.Marshal(map[string]any{"commands": dockwerBotCommands})
-	u := "https://api.telegram.org/bot" + url.PathEscape(token) + "/setMyCommands"
-	req, err := http.NewRequestWithContext(ctx, "POST", u, bytes.NewReader(body))
+func (a *App) telegramBotAPI(ctx context.Context, token, method string, payload map[string]any) (json.RawMessage, error) {
+	u := "https://api.telegram.org/bot" + url.PathEscape(token) + "/" + method
+	var reader io.Reader = http.NoBody
+	if payload != nil {
+		body, _ := json.Marshal(payload)
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", u, reader)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var j struct {
-		OK          bool   `json:"ok"`
-		Description string `json:"description"`
+		OK          bool            `json:"ok"`
+		Description string          `json:"description"`
+		Result      json.RawMessage `json:"result"`
 	}
 	_ = json.Unmarshal(raw, &j)
 	if resp.StatusCode >= 400 || !j.OK {
-		return fmt.Errorf("setMyCommands HTTP %d: %s", resp.StatusCode, firstNonEmpty(j.Description, strings.TrimSpace(string(raw))))
+		return nil, fmt.Errorf("%s HTTP %d: %s", method, resp.StatusCode, firstNonEmpty(j.Description, strings.TrimSpace(string(raw))))
+	}
+	return j.Result, nil
+}
+
+func (a *App) registerTelegramCommands(ctx context.Context, token, chatID string) error {
+	// Remove any per-chat/private/group command scopes left by the old DockTer
+	// bot, then publish the DockWer menu at the default and Chinese scopes.
+	scopes := []map[string]any{
+		{"type": "all_private_chats"},
+		{"type": "all_group_chats"},
+	}
+	if strings.TrimSpace(chatID) != "" {
+		scopes = append(scopes, map[string]any{"type": "chat", "chat_id": strings.TrimSpace(chatID)})
+	}
+	for _, scope := range scopes {
+		_, _ = a.telegramBotAPI(ctx, token, "deleteMyCommands", map[string]any{"scope": scope})
+	}
+	if _, err := a.telegramBotAPI(ctx, token, "setMyCommands", map[string]any{"commands": dockwerBotCommands}); err != nil {
+		return err
+	}
+	if _, err := a.telegramBotAPI(ctx, token, "setMyCommands", map[string]any{"commands": dockwerBotCommands, "language_code": "zh"}); err != nil {
+		return err
+	}
+	if _, err := a.telegramBotAPI(ctx, token, "setChatMenuButton", map[string]any{"menu_button": map[string]any{"type": "commands"}}); err != nil {
+		return err
 	}
 	return nil
 }
@@ -66,7 +96,7 @@ func (a *App) startTelegramBotLoop() {
 		var offset int64
 		registeredToken := ""
 		for {
-			token, _, userID, enabled := a.telegramConfig()
+			token, chatID, userID, enabled := a.telegramConfig()
 			if token == "" || !enabled {
 				registeredToken = ""
 				time.Sleep(5 * time.Second)
@@ -74,7 +104,7 @@ func (a *App) startTelegramBotLoop() {
 			}
 			if registeredToken != token {
 				rctx, rcancel := context.WithTimeout(context.Background(), 15*time.Second)
-				err := a.registerTelegramCommands(rctx, token)
+				err := a.registerTelegramCommands(rctx, token, chatID)
 				rcancel()
 				if err != nil {
 					a.log("WARN", "Telegram Bot 菜单注册失败: "+err.Error())
@@ -180,7 +210,7 @@ const telegramHelp = `🤖 DockWer Docker 管理助手
 /get_userid - 获取当前用户 ID
 /get_version - 获取当前版本
 /restart - 重启 DockWer
-/help 或 /dockter - 显示本帮助
+/help 或 /dockwer - 显示本帮助
 
 💡 示例：
 启动 napcat
@@ -197,7 +227,7 @@ func (a *App) handleTelegramCommand(text string, fromID, chatID int64) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	// DockTer-compatible natural-language commands. The container name may be
+	// Backward-compatible natural-language commands. The container name may be
 	// attached directly ("启动sonovel") or separated by whitespace.
 	if !strings.HasPrefix(raw, "/") {
 		for _, item := range []struct{ word, action string }{
@@ -240,7 +270,7 @@ func (a *App) handleTelegramCommand(text string, fromID, chatID int64) string {
 		arg = fields[1]
 	}
 	switch cmd {
-	case "/help", "/dockter", "/start":
+	case "/help", "/dockwer", "/dockter", "/start":
 		if cmd == "/start" && arg != "" {
 			return a.telegramContainerAction(ctx, "start", arg)
 		}

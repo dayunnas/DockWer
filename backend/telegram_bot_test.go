@@ -28,10 +28,18 @@ func TestTelegramBasicCommands(t *testing.T) {
 	if got := a.handleTelegramCommand("/get_userid", 12345, 67890); !strings.Contains(got, "12345") || !strings.Contains(got, "67890") {
 		t.Fatalf("unexpected user id reply: %q", got)
 	}
-	helpVariants := []string{"/dockter", "/start", "/dockter@DockWer_bot"}
+	helpVariants := []string{"/dockwer", "/start", "/dockwer@DockWer_bot"}
 	for _, cmd := range helpVariants {
 		if got := a.handleTelegramCommand(cmd, 1, 2); !strings.Contains(got, "DockWer Docker 管理助手") {
 			t.Fatalf("command %q should return help, got %q", cmd, got)
+		}
+	}
+	if dockwerBotCommands[0]["command"] != "dockwer" {
+		t.Fatalf("menu command must be /dockwer, got %q", dockwerBotCommands[0]["command"])
+	}
+	for _, c := range dockwerBotCommands {
+		if strings.Contains(strings.ToLower(c["command"]+" "+c["description"]), "dockter") {
+			t.Fatalf("menu must not expose DockTer branding: %#v", c)
 		}
 	}
 }
