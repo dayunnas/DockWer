@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const dockWerVersion = "1.5.7"
+const dockWerVersion = "1.5.8"
 
 func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
 	publicDir := filepath.Join(a.rootDir, "public")
