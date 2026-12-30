@@ -117,45 +117,119 @@ func (a *App) startDockerBotScheduler() {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		lastNotifyKey := ""
-		lastCronExpr := ""
-		var cachedSpec *cronSpec
-		var cachedErr error
+		lastAutoKey := ""
+		lastNotifyExpr, lastAutoExpr := "", ""
+		var notifySpec, autoSpec *cronSpec
+		var notifyErr, autoErr error
 		for now := range ticker.C {
 			a.mu.RLock()
 			db := mapValue(a.state.Settings["docker_bot_settings"])
-			enabled := db != nil && boolValue(db["update_notification_enabled"], false)
-			cronExpr := ""
+			notifyEnabled := db != nil && boolValue(db["update_notification_enabled"], false)
+			notifyExpr, autoExpr := "", ""
 			if db != nil {
-				cronExpr = strings.TrimSpace(stringValue(db["update_notification_cron"]))
+				notifyExpr = strings.TrimSpace(stringValue(db["update_notification_cron"]))
+				autoExpr = strings.TrimSpace(stringValue(db["auto_update_cron"]))
 			}
 			a.mu.RUnlock()
-			if !enabled || cronExpr == "" {
-				continue
-			}
-			if cronExpr != lastCronExpr {
-				lastCronExpr = cronExpr
-				cachedSpec, cachedErr = parseCron(cronExpr)
-				if cachedErr != nil {
-					a.log("WARN", "Docker Bot 更新通知 Cron 无效: "+cachedErr.Error())
+			minuteKey := now.Format("2006-01-02 15:04")
+
+			if notifyEnabled && notifyExpr != "" {
+				if notifyExpr != lastNotifyExpr {
+					lastNotifyExpr = notifyExpr
+					notifySpec, notifyErr = parseCron(notifyExpr)
+					if notifyErr != nil {
+						a.log("WARN", "Docker Bot 更新通知 Cron 无效: "+notifyErr.Error())
+					}
+				}
+				if notifyErr == nil && notifySpec != nil && notifySpec.matches(now) && minuteKey != lastNotifyKey {
+					lastNotifyKey = minuteKey
+					a.log("INFO", "Docker Bot 定时更新通知触发: "+notifyExpr)
+					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+					res := a.runUpdateNotification(ctx, true, false)
+					cancel()
+					if res.NotifyError != "" {
+						a.log("WARN", "Docker Bot 定时更新通知: "+res.NotifyError)
+					}
 				}
 			}
-			if cachedErr != nil || cachedSpec == nil || !cachedSpec.matches(now) {
-				continue
-			}
-			minuteKey := now.Format("2006-01-02 15:04")
-			if minuteKey == lastNotifyKey {
-				continue
-			}
-			lastNotifyKey = minuteKey
-			a.log("INFO", "Docker Bot 定时更新通知触发: "+cronExpr)
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-			res := a.runUpdateNotification(ctx, true, false)
-			cancel()
-			if res.NotifyError != "" {
-				a.log("WARN", "Docker Bot 定时更新通知: "+res.NotifyError)
+
+			if autoExpr != "" {
+				if autoExpr != lastAutoExpr {
+					lastAutoExpr = autoExpr
+					autoSpec, autoErr = parseCron(autoExpr)
+					if autoErr != nil {
+						a.log("WARN", "Docker Bot 自动更新 Cron 无效: "+autoErr.Error())
+					}
+				}
+				if autoErr == nil && autoSpec != nil && autoSpec.matches(now) && minuteKey != lastAutoKey {
+					lastAutoKey = minuteKey
+					a.log("INFO", "Docker Bot 自动更新任务触发: "+autoExpr)
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+					a.runScheduledAutoUpdate(ctx)
+					cancel()
+				}
 			}
 		}
 	}()
+}
+
+func (a *App) runScheduledAutoUpdate(ctx context.Context) {
+	a.checkImageUpdates(ctx)
+	_, _ = a.syncContainers(ctx)
+	a.mu.RLock()
+	db := mapValue(a.state.Settings["docker_bot_settings"])
+	selected := map[string]bool{}
+	autoNotify := true
+	if db != nil {
+		for _, n := range stringSlice(db["auto_update_containers"]) {
+			selected[strings.TrimSpace(n)] = true
+		}
+		autoNotify = boolValue(db["auto_update_notify"], true)
+	}
+	cards := make([]ContainerCard, len(a.state.Containers))
+	copy(cards, a.state.Containers)
+	a.mu.RUnlock()
+	if len(selected) == 0 {
+		a.log("INFO", "Docker Bot 自动更新跳过: 未选择自动更新容器")
+		return
+	}
+	targets := selectUpdateCards(cards, selected, true)
+	if len(targets) == 0 {
+		a.log("INFO", "Docker Bot 自动更新检查: 选中的容器没有可用更新")
+		return
+	}
+	names := make([]string, 0, len(targets))
+	for _, c := range targets {
+		names = append(names, c.Name)
+	}
+	a.log("INFO", "Docker Bot 自动更新开始: "+strings.Join(names, ", "))
+	for _, name := range names {
+		tctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		task, err := a.startContainerUpdateTask(tctx, name, map[string]any{
+			"pull_image": true, "remove_old": true, "notify": autoNotify,
+		})
+		if err != nil {
+			cancel()
+			a.log("WARN", fmt.Sprintf("Docker Bot 自动更新提交失败 %s: %s", name, err.Error()))
+			continue
+		}
+		for {
+			time.Sleep(2 * time.Second)
+			pub, ok := a.tasks.Public(task.ID)
+			if !ok {
+				break
+			}
+			if done, _ := pub["is_done"].(bool); done {
+				if stringValue(pub["status"]) == "failed" {
+					a.log("WARN", fmt.Sprintf("Docker Bot 自动更新失败 %s: %s", name, firstNonEmpty(stringValue(pub["error"]), stringValue(pub["message"]))))
+				} else {
+					a.log("INFO", "Docker Bot 自动更新完成: "+name)
+				}
+				break
+			}
+		}
+		cancel()
+	}
 }
 
 type updateNotificationResult struct {

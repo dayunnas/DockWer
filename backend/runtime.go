@@ -1420,9 +1420,15 @@ func (a *App) startContainerUpdateTask(ctx context.Context, idOrName string, bod
 	if v, ok := body["remove_old"].(bool); ok && !v {
 		keepOld = true
 	}
+	notify := true
+	if v, ok := body["notify"].(bool); ok {
+		notify = v
+	}
 	task := a.tasks.Create("container_update", nil)
 	containerName := inspectName(inspect)
-	go a.notifyTelegram(fmt.Sprintf("🔄 开始更新容器 %s\n镜像: %s", containerName, targetImage))
+	if notify {
+		go a.notifyTelegram(fmt.Sprintf("🔄 开始更新容器 %s\n镜像: %s", containerName, targetImage))
+	}
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -1438,7 +1444,9 @@ func (a *App) startContainerUpdateTask(ctx context.Context, idOrName string, bod
 					msg = res.Err.Error()
 				}
 				a.tasks.Finish(task.ID, "failed", errors.New(msg), "")
-				go a.notifyTelegram(fmt.Sprintf("❌ 容器更新失败: %s\n错误: %s", containerName, msg))
+				if notify {
+					go a.notifyTelegram(fmt.Sprintf("❌ 容器更新失败: %s\n错误: %s", containerName, msg))
+				}
 				return
 			}
 		}
@@ -1449,14 +1457,18 @@ func (a *App) startContainerUpdateTask(ctx context.Context, idOrName string, bod
 		newID, err := a.recreateContainer(context.Background(), inspect, map[string]any{}, targetImage, "", keepOld)
 		if err != nil {
 			a.tasks.Finish(task.ID, "failed", err, "")
-			go a.notifyTelegram(fmt.Sprintf("❌ 容器更新失败: %s\n错误: %s", containerName, err.Error()))
+			if notify {
+				go a.notifyTelegram(fmt.Sprintf("❌ 容器更新失败: %s\n错误: %s", containerName, err.Error()))
+			}
 			return
 		}
 		a.tasks.Log(task.ID, "容器更新完成")
 		_, _ = a.syncContainers(context.Background())
 		a.clearContainerUpdateFlag(containerName, newID, targetImage)
 		a.tasks.Finish(task.ID, "completed", nil, "容器更新完成")
-		go a.notifyTelegram(fmt.Sprintf("✅ 容器更新成功: %s\n镜像: %s", containerName, targetImage))
+		if notify {
+			go a.notifyTelegram(fmt.Sprintf("✅ 容器更新成功: %s\n镜像: %s", containerName, targetImage))
+		}
 	}()
 	return task, nil
 }
