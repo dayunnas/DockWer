@@ -142,6 +142,7 @@ func (a *App) handleLocalBackground(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) registerCore(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/system/self-update", a.handleSelfUpdate)
 	// ---------------- user ----------------
 	mux.HandleFunc("GET /api/v1/user/info", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()

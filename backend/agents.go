@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -117,18 +118,18 @@ func normalizeAgentMeta(meta any) string {
 	}
 }
 
-// startAgentContainerUpdateTask asks a full remote DockWer node to run its
-// manual auto-update endpoint (updates all containers with available image
-// updates) and exposes a local task id so the Agent page's "更新节点" button
-// gets the task_id it expects.
-func (a *App) startAgentContainerUpdateTask(agent *Agent) (*Task, error) {
+// startAgentNodeUpdateTask updates the DockWer software running on a remote
+// binary node. The remote node downloads the latest release, swaps its binary
+// and static assets, then restarts its systemd service. The task polls the
+// remote version until the node comes back with the new version.
+func (a *App) startAgentNodeUpdateTask(agent *Agent) (*Task, error) {
 	if agent == nil {
 		return nil, &HTTPError{Status: 404, Message: "Agent 不存在"}
 	}
 	if !agent.Enabled {
 		return nil, &HTTPError{Status: 503, Message: "Agent 已禁用，无法更新"}
 	}
-	task := a.tasks.Create("agent_container_update", map[string]any{"agent_id": agent.ID, "agent_name": agent.Name})
+	task := a.tasks.Create("agent_node_update", map[string]any{"agent_id": agent.ID, "agent_name": agent.Name})
 	agCopy := *agent
 	go func() {
 		defer func() {
@@ -136,31 +137,65 @@ func (a *App) startAgentContainerUpdateTask(agent *Agent) (*Task, error) {
 				a.tasks.Finish(task.ID, "failed", fmt.Errorf("panic: %v", r), "")
 			}
 		}()
-		a.tasks.Log(task.ID, fmt.Sprintf("开始检查 Agent %s 的容器更新...", agCopy.Name))
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		a.tasks.Log(task.ID, fmt.Sprintf("开始更新 Agent %s 的 DockWer 节点...", agCopy.Name))
+		oldVersion := ""
+		vctx, vcancel := context.WithTimeout(context.Background(), 15*time.Second)
+		vstatus, vraw, verr := a.remoteAgentRequest(vctx, &agCopy, "GET", "/system/app_version", nil, 15*time.Second)
+		vcancel()
+		if verr == nil && vstatus == 200 {
+			var s string
+			if json.Unmarshal(vraw, &s) == nil {
+				oldVersion = s
+			} else {
+				oldVersion = strings.Trim(strings.TrimSpace(string(vraw)), `"`)
+			}
+			a.tasks.Log(task.ID, "远端当前版本: "+oldVersion)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
-		status, raw, err := a.remoteAgentRequest(ctx, &agCopy, "POST", "/docker-bot/run-auto-update", []byte("{}"), 2*time.Minute)
+		status, raw, err := a.remoteAgentRequest(ctx, &agCopy, "POST", "/system/self-update", []byte("{}"), 3*time.Minute)
 		if err != nil {
 			a.tasks.Finish(task.ID, "failed", fmt.Errorf("无法连接 Agent: %w", err), "")
 			return
 		}
 		var j map[string]any
 		_ = json.Unmarshal(raw, &j)
+		if status == 404 {
+			a.tasks.Finish(task.ID, "failed", errors.New("远端节点版本过旧，不支持自动更新；请先在节点执行一次 install-dockwer-node.sh 升级到 v1.7.2 或更高版本"), "")
+			return
+		}
 		if status < 200 || status >= 300 || (j != nil && j["success"] == false) {
 			msg := firstNonEmpty(stringValue(j["message"]), fmt.Sprintf("Agent 返回 HTTP %d", status))
 			a.tasks.Finish(task.ID, "failed", fmt.Errorf("%s", msg), "")
 			return
 		}
-		data := mapValue(j["data"])
-		updated := int(numberValue(data["updated"]))
-		ids := stringSlice(data["task_ids"])
-		if updated == 0 {
-			a.tasks.Log(task.ID, "远端节点没有可更新的容器")
-			a.tasks.Finish(task.ID, "completed", nil, "没有需要更新的容器")
+		a.tasks.Log(task.ID, "更新文件已写入，等待节点服务重启...")
+		deadline := time.Now().Add(2 * time.Minute)
+		newVersion := ""
+		for time.Now().Before(deadline) {
+			time.Sleep(2 * time.Second)
+			pctx, pcancel := context.WithTimeout(context.Background(), 5*time.Second)
+			pstatus, praw, perr := a.remoteAgentRequest(pctx, &agCopy, "GET", "/system/app_version", nil, 5*time.Second)
+			pcancel()
+			if perr != nil || pstatus != 200 {
+				continue
+			}
+			var s string
+			if json.Unmarshal(praw, &s) == nil {
+				newVersion = s
+			} else {
+				newVersion = strings.Trim(strings.TrimSpace(string(praw)), `"`)
+			}
+			if newVersion != "" && newVersion != oldVersion {
+				break
+			}
+		}
+		if newVersion == "" || newVersion == oldVersion {
+			a.tasks.Finish(task.ID, "failed", errors.New("节点已提交更新但重启后未恢复或版本未变化"), "")
 			return
 		}
-		a.tasks.Log(task.ID, fmt.Sprintf("已提交 %d 个远端容器更新任务: %s", updated, strings.Join(ids, ", ")))
-		a.tasks.Finish(task.ID, "completed", nil, fmt.Sprintf("已提交 %d 个容器更新任务", updated))
+		a.tasks.Log(task.ID, "节点已恢复，当前版本: "+newVersion)
+		a.tasks.Finish(task.ID, "completed", nil, "节点更新完成")
 	}()
 	return task, nil
 }
@@ -361,7 +396,7 @@ func (a *App) registerAgents(mux *http.ServeMux) {
 				results = append(results, map[string]any{"id": id, "ok": false, "error": "Agent 不存在"})
 				continue
 			}
-			task, err := a.startAgentContainerUpdateTask(agCopy)
+			task, err := a.startAgentNodeUpdateTask(agCopy)
 			if err != nil {
 				results = append(results, map[string]any{"id": id, "ok": false, "error": err.Error()})
 				continue
@@ -369,7 +404,7 @@ func (a *App) registerAgents(mux *http.ServeMux) {
 			taskIDs = append(taskIDs, task.ID)
 			results = append(results, map[string]any{"id": id, "ok": true, "task_id": task.ID})
 		}
-		writeOK(w, map[string]any{"results": results, "task_ids": taskIDs, "submitted": len(taskIDs)}, fmt.Sprintf("已提交 %d/%d 个 Agent 的容器更新任务", len(taskIDs), len(ids)))
+		writeOK(w, map[string]any{"results": results, "task_ids": taskIDs, "submitted": len(taskIDs)}, fmt.Sprintf("已提交 %d/%d 个 Agent 的节点更新任务", len(taskIDs), len(ids)))
 	})
 	mux.HandleFunc("POST /api/v1/agent_management/{id}/containers/update", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
@@ -384,7 +419,7 @@ func (a *App) registerAgents(mux *http.ServeMux) {
 			writeFail(w, 404, "Agent 不存在")
 			return
 		}
-		task, err := a.startAgentContainerUpdateTask(copyAg)
+		task, err := a.startAgentNodeUpdateTask(copyAg)
 		if err != nil {
 			writeErr(w, err)
 			return
