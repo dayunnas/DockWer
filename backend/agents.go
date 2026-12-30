@@ -151,6 +151,16 @@ func (a *App) startAgentNodeUpdateTask(agent *Agent) (*Task, error) {
 			}
 			a.tasks.Log(task.ID, "远端当前版本: "+oldVersion)
 		}
+		oldUptime := 0.0
+		sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
+		sstatus, sraw, serr := a.remoteAgentRequest(sctx, &agCopy, "GET", "/system/stats", nil, 10*time.Second)
+		scancel()
+		if serr == nil && sstatus == 200 {
+			var sj map[string]any
+			if json.Unmarshal(sraw, &sj) == nil {
+				oldUptime = numberValue(mapValue(sj["data"])["uptime_seconds"])
+			}
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		status, raw, err := a.remoteAgentRequest(ctx, &agCopy, "POST", "/system/self-update", []byte("{}"), 3*time.Minute)
@@ -172,30 +182,52 @@ func (a *App) startAgentNodeUpdateTask(agent *Agent) (*Task, error) {
 		a.tasks.Log(task.ID, "更新文件已写入，等待节点服务重启...")
 		deadline := time.Now().Add(2 * time.Minute)
 		newVersion := ""
+		sawDown := false
+		restarted := false
 		for time.Now().Before(deadline) {
-			time.Sleep(2 * time.Second)
+			time.Sleep(time.Second)
 			pctx, pcancel := context.WithTimeout(context.Background(), 5*time.Second)
-			pstatus, praw, perr := a.remoteAgentRequest(pctx, &agCopy, "GET", "/system/app_version", nil, 5*time.Second)
+			pstatus, praw, perr := a.remoteAgentRequest(pctx, &agCopy, "GET", "/system/stats", nil, 5*time.Second)
 			pcancel()
 			if perr != nil || pstatus != 200 {
+				sawDown = true
 				continue
 			}
-			var s string
-			if json.Unmarshal(praw, &s) == nil {
-				newVersion = s
-			} else {
-				newVersion = strings.Trim(strings.TrimSpace(string(praw)), `"`)
+			var sj map[string]any
+			_ = json.Unmarshal(praw, &sj)
+			uptime := numberValue(mapValue(sj["data"])["uptime_seconds"])
+			if sawDown || (oldUptime > 0 && uptime > 0 && uptime < oldUptime) {
+				restarted = true
+			}
+			vctx2, vcancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+			vstatus2, vraw2, verr2 := a.remoteAgentRequest(vctx2, &agCopy, "GET", "/system/app_version", nil, 5*time.Second)
+			vcancel2()
+			if verr2 == nil && vstatus2 == 200 {
+				var s string
+				if json.Unmarshal(vraw2, &s) == nil {
+					newVersion = s
+				} else {
+					newVersion = strings.Trim(strings.TrimSpace(string(vraw2)), `"`)
+				}
 			}
 			if newVersion != "" && newVersion != oldVersion {
+				restarted = true
+			}
+			if restarted {
 				break
 			}
 		}
-		if newVersion == "" || newVersion == oldVersion {
+		if !restarted || newVersion == "" {
 			a.tasks.Finish(task.ID, "failed", errors.New("节点已提交更新但重启后未恢复或版本未变化"), "")
 			return
 		}
-		a.tasks.Log(task.ID, "节点已恢复，当前版本: "+newVersion)
-		a.tasks.Finish(task.ID, "completed", nil, "节点更新完成")
+		if newVersion == oldVersion {
+			a.tasks.Log(task.ID, "节点已重启，当前已是最新版本: "+newVersion)
+			a.tasks.Finish(task.ID, "completed", nil, "节点已是最新版本")
+		} else {
+			a.tasks.Log(task.ID, "节点已恢复，当前版本: "+newVersion)
+			a.tasks.Finish(task.ID, "completed", nil, "节点更新完成")
+		}
 	}()
 	return task, nil
 }
