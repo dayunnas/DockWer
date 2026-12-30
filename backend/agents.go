@@ -117,6 +117,54 @@ func normalizeAgentMeta(meta any) string {
 	}
 }
 
+// startAgentContainerUpdateTask asks a full remote DockWer node to run its
+// manual auto-update endpoint (updates all containers with available image
+// updates) and exposes a local task id so the Agent page's "更新节点" button
+// gets the task_id it expects.
+func (a *App) startAgentContainerUpdateTask(agent *Agent) (*Task, error) {
+	if agent == nil {
+		return nil, &HTTPError{Status: 404, Message: "Agent 不存在"}
+	}
+	if !agent.Enabled {
+		return nil, &HTTPError{Status: 503, Message: "Agent 已禁用，无法更新"}
+	}
+	task := a.tasks.Create("agent_container_update", map[string]any{"agent_id": agent.ID, "agent_name": agent.Name})
+	agCopy := *agent
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				a.tasks.Finish(task.ID, "failed", fmt.Errorf("panic: %v", r), "")
+			}
+		}()
+		a.tasks.Log(task.ID, fmt.Sprintf("开始检查 Agent %s 的容器更新...", agCopy.Name))
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		status, raw, err := a.remoteAgentRequest(ctx, &agCopy, "POST", "/docker-bot/run-auto-update", []byte("{}"), 2*time.Minute)
+		if err != nil {
+			a.tasks.Finish(task.ID, "failed", fmt.Errorf("无法连接 Agent: %w", err), "")
+			return
+		}
+		var j map[string]any
+		_ = json.Unmarshal(raw, &j)
+		if status < 200 || status >= 300 || (j != nil && j["success"] == false) {
+			msg := firstNonEmpty(stringValue(j["message"]), fmt.Sprintf("Agent 返回 HTTP %d", status))
+			a.tasks.Finish(task.ID, "failed", fmt.Errorf("%s", msg), "")
+			return
+		}
+		data := mapValue(j["data"])
+		updated := int(numberValue(data["updated"]))
+		ids := stringSlice(data["task_ids"])
+		if updated == 0 {
+			a.tasks.Log(task.ID, "远端节点没有可更新的容器")
+			a.tasks.Finish(task.ID, "completed", nil, "没有需要更新的容器")
+			return
+		}
+		a.tasks.Log(task.ID, fmt.Sprintf("已提交 %d 个远端容器更新任务: %s", updated, strings.Join(ids, ", ")))
+		a.tasks.Finish(task.ID, "completed", nil, fmt.Sprintf("已提交 %d 个容器更新任务", updated))
+	}()
+	return task, nil
+}
+
 func (a *App) registerAgents(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/agent_management", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
@@ -299,7 +347,7 @@ func (a *App) registerAgents(mux *http.ServeMux) {
 		b := readBodyMap(r)
 		ids := stringSlice(b["agent_ids"])
 		results := make([]map[string]any, 0, len(ids))
-		okCount := 0
+		taskIDs := make([]string, 0, len(ids))
 		for _, id := range ids {
 			a.mu.RLock()
 			ag := a.getAgent(id)
@@ -313,26 +361,15 @@ func (a *App) registerAgents(mux *http.ServeMux) {
 				results = append(results, map[string]any{"id": id, "ok": false, "error": "Agent 不存在"})
 				continue
 			}
-			status, raw, err := a.remoteAgentRequest(r.Context(), agCopy, "GET", "/containers/list", nil, 5*time.Second)
-			if err != nil || status != 200 {
-				msg := "请求失败"
-				if err != nil {
-					msg = err.Error()
-				} else {
-					var j map[string]any
-					_ = json.Unmarshal(raw, &j)
-					msg = firstNonEmpty(stringValue(j["message"]), fmt.Sprintf("HTTP %d", status))
-				}
-				results = append(results, map[string]any{"id": id, "ok": false, "error": msg})
+			task, err := a.startAgentContainerUpdateTask(agCopy)
+			if err != nil {
+				results = append(results, map[string]any{"id": id, "ok": false, "error": err.Error()})
 				continue
 			}
-			var j map[string]any
-			_ = json.Unmarshal(raw, &j)
-			count := len(anySlice(j["data"]))
-			results = append(results, map[string]any{"id": id, "ok": true, "count": count})
-			okCount++
+			taskIDs = append(taskIDs, task.ID)
+			results = append(results, map[string]any{"id": id, "ok": true, "task_id": task.ID})
 		}
-		writeOK(w, map[string]any{"results": results}, fmt.Sprintf("已同步 %d/%d 个 Agent 的容器列表", okCount, len(ids)))
+		writeOK(w, map[string]any{"results": results, "task_ids": taskIDs, "submitted": len(taskIDs)}, fmt.Sprintf("已提交 %d/%d 个 Agent 的容器更新任务", len(taskIDs), len(ids)))
 	})
 	mux.HandleFunc("POST /api/v1/agent_management/{id}/containers/update", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
@@ -347,25 +384,12 @@ func (a *App) registerAgents(mux *http.ServeMux) {
 			writeFail(w, 404, "Agent 不存在")
 			return
 		}
-		if !copyAg.Enabled {
-			writeFail(w, 503, "Agent 已禁用，无法更新")
+		task, err := a.startAgentContainerUpdateTask(copyAg)
+		if err != nil {
+			writeErr(w, err)
 			return
 		}
-		status, raw, err := a.remoteAgentRequest(r.Context(), copyAg, "GET", "/containers/list", nil, 5*time.Second)
-		if err != nil || status != 200 {
-			msg := "无法连接 Agent"
-			if err != nil {
-				msg = err.Error()
-			} else {
-				msg = fmt.Sprintf("Agent 返回 HTTP %d", status)
-			}
-			writeFail(w, 502, msg)
-			return
-		}
-		var j map[string]any
-		_ = json.Unmarshal(raw, &j)
-		data := anySlice(j["data"])
-		writeOK(w, map[string]any{"containers": data, "count": len(data)}, "容器列表已更新")
+		writeOK(w, map[string]any{"task_id": task.ID, "agent_id": copyAg.ID}, "更新任务已提交")
 	})
 	mux.HandleFunc("POST /api/v1/agent_management/{id}/test", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
