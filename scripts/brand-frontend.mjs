@@ -38,7 +38,10 @@ function patchAgentInstallCommands(source) {
   const end = source.indexOf('async function ae(o){', start);
   if (start < 0 || end < 0) return source;
   const cmd = (name, baseVar, body) => name + ":'export GITHUB_BASE_URL=\"'+" + baseVar + "+'\" && " + body + "',";
+  const fullCmd = (name, url) => name + ":'bash <(curl -fsSL \"" + url + "\")',";
   let replacement = 'const ze=h(!1),Ue=(()=>{const t="https://raw.githubusercontent.com/dayunnas/DockWer/main/agent",c="https://cdn.jsdelivr.net/gh/dayunnas/DockWer@main/agent";return{';
+  replacement += fullCmd('fullNodeNormal', 'https://raw.githubusercontent.com/dayunnas/DockWer/main/agent/install-dockwer-node-docker.sh');
+  replacement += fullCmd('fullNodeCdn', 'https://cdn.jsdelivr.net/gh/dayunnas/DockWer@main/agent/install-dockwer-node-docker.sh');
   replacement += cmd('normal', 't', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent.sh")');
   replacement += cmd('cdn', 'c', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent.sh")');
   replacement += cmd('dockerNormal', 't', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent-docker.sh")');
@@ -61,6 +64,15 @@ for (const name of fs.readdirSync(assetDir)) {
   }
   if (name.startsWith('agents-') && (next.includes('const ze=h(!1),Ue={') || next.includes('const ze=h(!1),Ue=(()=>{'))) {
     next = patchAgentInstallCommands(next);
+    next = next.replaceAll('ae("dockerNormal")', 'ae("fullNodeNormal")').replaceAll('ae("dockerCdn")', 'ae("fullNodeCdn")');
+    for (const [a, b] of [
+      ['Docker 安装 (常规源)', '完整节点 (常规源)'],
+      ['Docker 安装 (国内源)', '完整节点 (国内源)'],
+      ['"Docker 安装"', '"完整节点安装 (Docker)"'],
+      ['二进制安装', '轻量 Agent (二进制)'],
+      ['一键安装 (常规源)', '轻量 Agent (常规源)'],
+      ['一键安装 (国内源)', '轻量 Agent (国内源)'],
+    ]) next = next.replaceAll(a, b);
   }
   if (name.startsWith('pinned-BkkQ4RGZ')) {
     // The log viewer's execCommand fallback must place and focus its temporary

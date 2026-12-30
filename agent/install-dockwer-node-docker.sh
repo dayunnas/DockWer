@@ -24,7 +24,7 @@ fi
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker volume create "$DATA_VOLUME" >/dev/null
 docker volume create "$STACK_VOLUME" >/dev/null
-docker run -d \
+if ! docker run -d \
   --name "$NAME" \
   --restart unless-stopped \
   -p "${PORT}:9028" \
@@ -37,7 +37,16 @@ docker run -d \
   -e DOCKWER_STACK_DIR=/opt/compose \
   -e DOCKWER_FILE_ROOT=/app \
   -e DOCKWER_API_TOKEN="$TOKEN" \
-  "$IMAGE" >/dev/null
+  "$IMAGE" >/dev/null; then
+  cat >&2 <<EOF
+DockWer 完整节点启动失败。常见原因：
+1. 端口 ${PORT} 已被占用（例如之前安装的轻量 Agent 服务或容器）。
+   如果之前使用二进制安装：systemctl disable --now dockwer-agent
+   如果之前使用 Docker 安装：docker rm -f dockwer-agent
+2. 无法拉取镜像 ${IMAGE}，可以设置 DOCKWER_IMAGE 使用可访问的镜像地址。
+EOF
+  exit 1
+fi
 
 for i in $(seq 1 40); do
   if curl -fsS "http://127.0.0.1:${PORT}/api/v1/system/theme" >/dev/null 2>&1; then
