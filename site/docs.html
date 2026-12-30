@@ -268,7 +268,7 @@ docker compose -f docker-compose.fnos.yml up -d
 curl -fsSL &quot;https://raw.githubusercontent.com/dayunnas/DockWer/main/agent/install-dockwer-node.sh&quot; | bash
 </code></pre>
 <p>脚本会从 GitHub Release 下载对应架构（amd64 / arm64）的完整节点压缩包，解压到 <code>/opt/dockwer-node</code>，创建 <code>/etc/dockwer-node.env</code> 与 <code>dockwer-node.service</code>，监听 9029 端口，并设置 <code>DOCKWER_RUNTIME=real</code>、<code>DOCKWER_STACK_DIR=/opt/compose</code> 与随机的 <code>DOCKWER_API_TOKEN</code>，然后打印节点地址与 Token。可通过 <code>DOCKWER_API_TOKEN</code> 环境变量指定已有 Token，通过 <code>DOCKWER_NODE_PORT</code> 指定端口。回到主 DockWer 的「Agent 节点」页面，用该地址（例如 <code>http://远程IP:9029</code>）和 Token 添加节点即可。</p>
-<p>节点通过宿主机 Docker CLI 与 <code>/var/run/docker.sock</code> 管理容器，日志/终端/Compose 等完整 API 均由二进制节点直接提供；<code>systemctl status dockwer-node</code> 与 <code>journalctl -u dockwer-node -f</code> 可查看节点状态。</p>
+<p>节点通过宿主机 Docker CLI 与 <code>/var/run/docker.sock</code> 管理容器，日志/终端/Compose 等完整 API 均由二进制节点直接提供；<code>systemctl status dockwer-node</code> 与 <code>journalctl -u dockwer-node -f</code> 可查看节点状态。远程节点默认启用 API-only 模式（<code>DOCKWER_NODE_ONLY=1</code>）：Web 页面与 <code>/api/login</code>、<code>/api/v1/login/access-token</code> 登录接口全部禁用，JWT 会话也不被接受，只能使用 <code>DOCKWER_API_TOKEN</code> 或 <code>Authorization: Bearer</code> 访问 API。不要通过 <code>DOCKWER_ALLOW_WEB_UI=1</code> 重新暴露节点登录页。</p>
 <p>主 DockWer 会把 Agent 作用域的 <code>/api/v1/agents/:id/*</code> 与 WebSocket 请求代理到远端节点，节点用 <code>DOCKWER_API_TOKEN</code> 做 Bearer 鉴权。轻量 <code>agent/dockwer-agent.mjs</code> 仍可用于健康检查、系统统计、容器列表与启停；完整远程管理请使用上述 DockWer 节点。</p>
 <h2>验证部署</h2>
 <ol>

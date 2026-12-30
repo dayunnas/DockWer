@@ -12,9 +12,13 @@ import (
 	"time"
 )
 
-const dockWerVersion = "1.6.2"
+const dockWerVersion = "1.6.3"
 
 func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
+	if a.nodeOnlyMode() {
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "message": "DockWer remote node: API only, web UI disabled"})
+		return
+	}
 	publicDir := filepath.Join(a.rootDir, "public")
 	siteDir := filepath.Join(a.rootDir, "site")
 	path := r.URL.Path

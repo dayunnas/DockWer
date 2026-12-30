@@ -84,7 +84,29 @@ func (a *App) isMachineToken(token string) bool {
 	return hmac.Equal([]byte(token), []byte(cfg))
 }
 
+// nodeOnlyMode locks an instance dedicated to remote-agent use down to the
+// machine-token API: web login, JWT sessions and static admin UI are disabled.
+// It is enabled automatically when DOCKWER_API_TOKEN is set, unless
+// DOCKWER_ALLOW_WEB_UI=1 is explicitly configured.
+func (a *App) nodeOnlyMode() bool {
+	if v := strings.ToLower(strings.TrimSpace(osGetenv("DOCKWER_NODE_ONLY"))); v != "" {
+		switch v {
+		case "1", "true", "yes", "on":
+			return true
+		case "0", "false", "no", "off":
+			return false
+		}
+	}
+	if v := strings.ToLower(strings.TrimSpace(osGetenv("DOCKWER_ALLOW_WEB_UI"))); v == "1" || v == "true" || v == "yes" || v == "on" {
+		return false
+	}
+	return strings.TrimSpace(osGetenv("DOCKWER_API_TOKEN")) != ""
+}
+
 func (a *App) isValidToken(token string) bool {
+	if a.nodeOnlyMode() {
+		return a.isMachineToken(token)
+	}
 	if _, ok := a.verifyJWT(token); ok {
 		return true
 	}
@@ -105,6 +127,15 @@ func tokenFromRequest(r *http.Request) string {
 func (a *App) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := tokenFromRequest(r)
+		if a.nodeOnlyMode() {
+			if a.isMachineToken(token) {
+				ctx := context.WithValue(r.Context(), userCtxKey, map[string]any{"username": "dockwer-node", "level": "API", "machine": true})
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+			writeJSON(w, 401, map[string]any{"detail": "远程节点仅允许 API Token 访问", "success": false, "message": "远程节点仅允许 API Token 访问"})
+			return
+		}
 		if a.isMachineToken(token) {
 			ctx := context.WithValue(r.Context(), userCtxKey, map[string]any{"username": "dockwer-node", "level": "API", "machine": true})
 			next.ServeHTTP(w, r.WithContext(ctx))
