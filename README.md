@@ -293,5 +293,6 @@ DockWer/
 
 - Go 后端需要能够访问 Docker 守护进程（推荐挂载 `/var/run/docker.sock` 或设置 `DOCKER_HOST`），并遵守“容器内路径 = 宿主机路径”的 Compose 相对挂载约定。
 - 轻量 `agent/dockwer-agent.mjs` 仅提供健康检查、系统统计、容器列表与启停；需要完整远程管理能力时，请使用 `agent/install-dockwer-node.sh` 把 DockWer 作为完整二进制节点（systemd）部署，并在主界面用节点 URL + `DOCKWER_API_TOKEN` 注册。远程节点代理支持 `/api/v1/*` 与 WebSocket（日志 / exec / 宿主机终端）。完整远程节点默认处于 API-only 模式：禁用 Web UI、登录接口与 JWT，仅接受机器 Token，避免节点端口暴露默认账号密码登录页。
+- Agent 节点的 Telegram 通知配置自动沿用主 DockWer 的本地 Telegram 设置：代理读取节点通知配置时返回本地配置并同步到远端节点，本地保存 Telegram 设置时也会推送到已启用的 Agent 节点，无需在每个节点重复填写 Bot Token 与 Chat ID。
 - 截图中包含演示数据，仅用于界面展示；真实模式的界面验证截图见 GitHub Actions 的 `dockwer-real-ui-screens` artifact。
 - `server/` 的 Node.js 实现不再作为生产后端镜像入口，仅保留用于无 Docker 的界面演示预览、历史状态迁移参考与既有演示测试。

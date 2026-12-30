@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const dockWerVersion = "1.6.8"
+const dockWerVersion = "1.6.9"
 
 func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
 	if a.nodeOnlyMode() {

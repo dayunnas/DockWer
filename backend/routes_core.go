@@ -744,6 +744,9 @@ func (a *App) registerCore(mux *http.ServeMux) {
 		if name != "theme" {
 			a.log("INFO", "系统设置 "+name+" 已保存")
 		}
+		if name == "notify_config" {
+			go a.syncTelegramConfigToAgents()
+		}
 		writeMsg(w, "设置保存成功")
 	})
 	mux.HandleFunc("POST /api/v1/system/save_config", func(w http.ResponseWriter, r *http.Request) {

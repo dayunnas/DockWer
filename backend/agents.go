@@ -543,6 +543,60 @@ func (a *App) startAgentTrafficLoop() {
 	}()
 }
 
+func (a *App) localTelegramConfig() (map[string]any, bool) {
+	a.mu.RLock()
+	nc := mapValue(a.state.Settings["notify_config"])
+	tg := mapValue(nc["telegram"])
+	var cp map[string]any
+	if tg == nil {
+		a.mu.RUnlock()
+		return nil, false
+	}
+	cp, _ = deepCopyValue(tg).(map[string]any)
+	a.mu.RUnlock()
+	if cp == nil {
+		return nil, false
+	}
+	if strings.TrimSpace(stringValue(cp["bot_token"])) == "" && strings.TrimSpace(stringValue(cp["chat_id"])) == "" {
+		return nil, false
+	}
+	return cp, true
+}
+
+func (a *App) syncTelegramConfigToAgent(agent *Agent, tg map[string]any) {
+	if agent == nil || !agent.Enabled || tg == nil {
+		return
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"name":     "notify_config",
+		"settings": map[string]any{"telegram": tg},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	status, _, err := a.remoteAgentRequest(ctx, agent, "POST", "/system/save_settings", payload, 15*time.Second)
+	if err != nil {
+		a.log("WARN", fmt.Sprintf("同步本地 Telegram 设置到 Agent %s 失败: %s", agent.Name, err.Error()))
+	} else if status < 200 || status >= 300 {
+		a.log("WARN", fmt.Sprintf("同步本地 Telegram 设置到 Agent %s 失败: HTTP %d", agent.Name, status))
+	}
+}
+
+func (a *App) syncTelegramConfigToAgents() {
+	tg, ok := a.localTelegramConfig()
+	if !ok {
+		return
+	}
+	a.mu.RLock()
+	agents := make([]Agent, len(a.state.Agents))
+	copy(agents, a.state.Agents)
+	a.mu.RUnlock()
+	for i := range agents {
+		if agents[i].Enabled {
+			a.syncTelegramConfigToAgent(&agents[i], tg)
+		}
+	}
+}
+
 func (a *App) handleAgentProxy(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	a.mu.RLock()
@@ -565,6 +619,29 @@ func (a *App) handleAgentProxy(w http.ResponseWriter, r *http.Request) {
 	suffix := strings.TrimPrefix(r.URL.Path, prefix)
 	if suffix == "/ssh/terminal" {
 		writeFail(w, 400, "终端请使用 WebSocket 连接")
+		return
+	}
+	// Agent nodes inherit the main DockWer Telegram configuration. Return the
+	// local settings so the node notification page shows the working bot, and
+	// push them to the remote node so background notifications use them too.
+	if r.Method == http.MethodGet && suffix == "/system/settings/notify_config" {
+		status, raw, err := a.remoteAgentRequest(r.Context(), copyAg, "GET", "/system/settings/notify_config", nil, 15*time.Second)
+		if err != nil {
+			writeFail(w, 502, "无法连接 Agent: "+err.Error())
+			return
+		}
+		var cfg map[string]any
+		if status >= 200 && status < 300 && json.Unmarshal(raw, &cfg) == nil {
+			if tg, ok := a.localTelegramConfig(); ok {
+				cfg["telegram"] = tg
+				go a.syncTelegramConfigToAgent(copyAg, tg)
+			}
+			writeJSON(w, status, cfg)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(status)
+		_, _ = w.Write(raw)
 		return
 	}
 	target := strings.TrimRight(copyAg.RemoteAddress, "/") + "/api/v1" + suffix
