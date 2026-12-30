@@ -294,6 +294,7 @@ DockWer/
 - Go 后端需要能够访问 Docker 守护进程（推荐挂载 `/var/run/docker.sock` 或设置 `DOCKER_HOST`），并遵守“容器内路径 = 宿主机路径”的 Compose 相对挂载约定。
 - 轻量 `agent/dockwer-agent.mjs` 仅提供健康检查、系统统计、容器列表与启停；需要完整远程管理能力时，请使用 `agent/install-dockwer-node.sh` 把 DockWer 作为完整二进制节点（systemd）部署，并在主界面用节点 URL + `DOCKWER_API_TOKEN` 注册。远程节点代理支持 `/api/v1/*` 与 WebSocket（日志 / exec / 宿主机终端）。完整远程节点默认处于 API-only 模式：禁用 Web UI、登录接口与 JWT，仅接受机器 Token，避免节点端口暴露默认账号密码登录页。
 - Agent 节点的 Telegram 通知配置自动沿用主 DockWer 的本地 Telegram 设置：代理读取节点通知配置时返回本地配置并同步到远端节点，本地保存 Telegram 设置时也会推送到已启用的 Agent 节点，无需在每个节点重复填写 Bot Token 与 Chat ID。
+- 远程节点模式（`DOCKWER_NODE_ONLY=1` 或设置 `DOCKWER_API_TOKEN`）只使用 Telegram 配置发送通知，不启动 Telegram Bot `getUpdates` 命令轮询；Bot 命令与容器别名解析仅由主 DockWer 处理，避免同一 Bot Token 被多个节点同时轮询。
 - Docker Bot 的自动更新按 `auto_update_cron` 定时执行，只处理 `auto_update_containers` 中勾选且确实有新版本的容器；`auto_update_cron` 留空表示关闭，`auto_update_notify` 控制更新任务是否发送 Telegram 通知。
 - Agent 节点卡片上的“更新节点”更新的是该节点自身的 DockWer 二进制软件（不是容器）：主 DockWer 调用远端 `POST /api/v1/system/self-update`，远端下载最新 GitHub Release 的 `dockwer-node-linux-<arch>.tar.gz`，原子替换二进制与静态资源后通过 systemd 重启；主任务会轮询远端版本直到节点恢复。v1.7.2 之前的旧节点需要先手动执行一次 `install-dockwer-node.sh` 获得自更新能力。
 - 截图中包含演示数据，仅用于界面展示；真实模式的界面验证截图见 GitHub Actions 的 `dockwer-real-ui-screens` artifact。

@@ -92,6 +92,15 @@ func (a *App) registerTelegramCommands(ctx context.Context, token, chatID string
 }
 
 func (a *App) startTelegramBotLoop() {
+	// Remote Agent nodes inherit the main DockWer Telegram config for sending
+	// notifications, but must not poll getUpdates with the same bot token.
+	// Telegram allows only one getUpdates consumer per bot; a second poller on
+	// the remote node would steal commands and fail because the remote node has
+	// neither the local containers nor the container alias mapping.
+	if a.nodeOnlyMode() {
+		a.log("INFO", "远程节点模式：已禁用 Telegram 命令轮询（通知发送保持可用）")
+		return
+	}
 	go func() {
 		var offset int64
 		registeredToken := ""
