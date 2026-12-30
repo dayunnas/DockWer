@@ -40,8 +40,8 @@ function patchAgentInstallCommands(source) {
   const cmd = (name, baseVar, body) => name + ":'export GITHUB_BASE_URL=\"'+" + baseVar + "+'\" && " + body + "',";
   const fullCmd = (name, url) => name + ":'bash <(curl -fsSL \"" + url + "\")',";
   let replacement = 'const ze=h(!1),Ue=(()=>{const t="https://raw.githubusercontent.com/dayunnas/DockWer/main/agent",c="https://cdn.jsdelivr.net/gh/dayunnas/DockWer@main/agent";return{';
-  replacement += fullCmd('fullNodeNormal', 'https://raw.githubusercontent.com/dayunnas/DockWer/main/agent/install-dockwer-node-docker.sh');
-  replacement += fullCmd('fullNodeCdn', 'https://cdn.jsdelivr.net/gh/dayunnas/DockWer@main/agent/install-dockwer-node-docker.sh');
+  replacement += fullCmd('fullNodeNormal', 'https://raw.githubusercontent.com/dayunnas/DockWer/main/agent/install-dockwer-node.sh');
+  replacement += fullCmd('fullNodeCdn', 'https://cdn.jsdelivr.net/gh/dayunnas/DockWer@main/agent/install-dockwer-node.sh');
   replacement += cmd('normal', 't', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent.sh")');
   replacement += cmd('cdn', 'c', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent.sh")');
   replacement += cmd('dockerNormal', 't', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent-docker.sh")');
@@ -68,7 +68,7 @@ for (const name of fs.readdirSync(assetDir)) {
     for (const [a, b] of [
       ['Docker 安装 (常规源)', '完整节点 (常规源)'],
       ['Docker 安装 (国内源)', '完整节点 (国内源)'],
-      ['"Docker 安装"', '"完整节点安装 (Docker)"'],
+      ['"Docker 安装"', '"完整节点安装 (二进制)"'],
       ['二进制安装', '轻量 Agent (二进制)'],
       ['一键安装 (常规源)', '轻量 Agent (常规源)'],
       ['一键安装 (国内源)', '轻量 Agent (国内源)'],

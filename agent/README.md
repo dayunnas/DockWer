@@ -4,8 +4,9 @@ DockWer Agent 是 DockWer 分布式架构中的远程节点组件，通过 API T
 
 ## 安装
 
-在 DockWer 的「Agent 节点」页面点击“安装命令”，复制其中一条在目标服务器执行（页面命令会指向你自己的 DockWer 服务器 `/agent` 目录）；也可以直接使用 GitHub 上的本目录脚本：
+在 DockWer 的「Agent 节点」页面点击“安装命令”，复制其中一条在目标服务器执行（页面命令从 GitHub 仓库获取本目录脚本）；也可以直接使用 GitHub 上的本目录脚本：
 
+- `install-dockwer-node.sh`：完整 DockWer 远程节点（Linux Static Binary + systemd，无需 Node.js，终端直连宿主机 Shell）
 - `install-dockwer-agent.sh`：Linux + systemd，安装 `dockwer-agent.mjs` 为系统服务
 - `install-dockwer-agent-docker.sh`：Docker 模式，适合 Linux / macOS / Unraid / OpenWrt
 - `install-dockwer-agent-macos.sh`：macOS launchd 用户服务

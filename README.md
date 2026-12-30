@@ -22,7 +22,7 @@ DockWer 与 DockTer 保持内容和功能一致，涵盖 6 大核心模块及完
 | **导航页 Dashboard** | 容器卡片 / 自定义卡片、分组管理、拖拽排序、侧边栏 / 标签页导航、网络模式切换、统计卡片与标语时钟视图、背景图片 / 视频、卡片透明度 / 图标形状 / 字号 / 全局标题色、搜索引擎与网络检测设置 |
 | **容器管理** | 列表 / 卡片双视图、实时 CPU 与内存、启动 / 停止 / 重启 / 更新 / 删除、批量操作、7 个详情标签页（概览 / 监控 / 日志 / 终端 / 自定义 / 设置 / Compose）、Docker Run 创建、转 Compose、置顶排序、任务进度、缩放、分组与图标匹配 |
 | **Compose 管理** | 多项目列表 / 卡片、新建与 YAML 编辑、环境变量 `.env`、启停 / 重启 / 构建 / 更新 / 删除、批量操作、公共环境变量、硬编码值替换预览与执行、一键备份 ZIP、实时日志、置顶、缩放 |
-| **Agent 管理** | 节点列表 / 卡片、添加与编辑、Token 鉴权测试、套餐 / 价格 / 周期 / 到期 / 流量配额 / 带宽设置、系统监控与容器列表同步、批量测试 / 删除、节点切换、拖拽排序；`agent/install-dockwer-node-docker.sh` 可部署完整远程 DockWer 节点，Agent 作用域下的全部 HTTP / WebSocket API 经代理到远端真实 Docker |
+| **Agent 管理** | 节点列表 / 卡片、添加与编辑、Token 鉴权测试、套餐 / 价格 / 周期 / 到期 / 流量配额 / 带宽设置、系统监控与容器列表同步、批量测试 / 删除、节点切换、拖拽排序；`agent/install-dockwer-node.sh` 以静态二进制 + systemd 部署完整远程 DockWer 节点，Agent 作用域下的全部 HTTP / WebSocket API 经代理到远端真实 Docker 与宿主机终端 |
 | **文件管理** | 接近 PC 级体验的多标签文件浏览器、收藏夹、目录树与面包屑、隐藏文件、排序、搜索、复制 / 剪切 / 粘贴、重命名、删除、新建目录、文本在线编辑（CodeMirror）、图片预览、拖拽 / 多选上传、整文件夹 ZIP 上传、单文件 / 批量 ZIP 下载 |
 | **图标管理** | 18+ 内置矢量图标、单文件 / 批量上传、URL 下载、从网页抓取 favicon、一键匹配容器 / Compose / 自定义卡片图标、手动改选、批量删除、按类型筛选、搜索与排序 |
 | **资源管理** | 镜像列表 / 拉取 / 批量删除 / 悬空镜像清理、网络列表 / 创建 / 详情 / 删除、存储卷列表 / 创建 / 详情 / 清理、端口管理、Docker 设置与加速源 / 代理 |
@@ -292,6 +292,6 @@ DockWer/
 ## ⚠️ 已知边界
 
 - Go 后端需要能够访问 Docker 守护进程（推荐挂载 `/var/run/docker.sock` 或设置 `DOCKER_HOST`），并遵守“容器内路径 = 宿主机路径”的 Compose 相对挂载约定。
-- 轻量 `agent/dockwer-agent.mjs` 仅提供健康检查、系统统计、容器列表与启停；需要完整远程管理能力时，请使用 `agent/install-dockwer-node-docker.sh` 把 DockWer 作为完整节点部署，并在主界面用节点 URL + `DOCKWER_API_TOKEN` 注册。远程节点代理支持 `/api/v1/*` 与 WebSocket（日志 / exec / 终端）。
+- 轻量 `agent/dockwer-agent.mjs` 仅提供健康检查、系统统计、容器列表与启停；需要完整远程管理能力时，请使用 `agent/install-dockwer-node.sh` 把 DockWer 作为完整二进制节点（systemd）部署，并在主界面用节点 URL + `DOCKWER_API_TOKEN` 注册。远程节点代理支持 `/api/v1/*` 与 WebSocket（日志 / exec / 宿主机终端）。
 - 截图中包含演示数据，仅用于界面展示；真实模式的界面验证截图见 GitHub Actions 的 `dockwer-real-ui-screens` artifact。
 - `server/` 的 Node.js 实现不再作为生产后端镜像入口，仅保留用于无 Docker 的界面演示预览、历史状态迁移参考与既有演示测试。
