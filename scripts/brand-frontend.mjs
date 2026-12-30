@@ -33,6 +33,23 @@ function walk(dir) {
   }
 }
 walk(root);
+function patchAgentInstallCommands(source) {
+  const start = source.indexOf('const ze=h(!1),Ue={');
+  const end = source.indexOf('};async function ae(o){', start);
+  if (start < 0 || end < 0) return source;
+  const cmd = (name, body) => name + ":'export GITHUB_BASE_URL=\"'+t+'\" && " + body + "',";
+  let replacement = 'const ze=h(!1),Ue=(()=>{const t=(typeof window<"u"&&window.location?window.location.origin:"http://localhost:9028").replace(/\\/$/,"")+"/agent";return{';
+  replacement += cmd('normal', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent.sh")');
+  replacement += cmd('cdn', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent.sh")');
+  replacement += cmd('dockerNormal', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent-docker.sh")');
+  replacement += cmd('dockerCdn', 'bash <(curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent-docker.sh")');
+  replacement += cmd('normalMac', 'curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent-macos.sh" -o /tmp/install-dockwer-agent-macos.sh && bash /tmp/install-dockwer-agent-macos.sh');
+  replacement += cmd('cdnMac', 'curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent-macos.sh" -o /tmp/install-dockwer-agent-macos.sh && bash /tmp/install-dockwer-agent-macos.sh');
+  replacement += cmd('dockerMacNormal', 'curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent-docker.sh" -o /tmp/install-dockwer-agent-docker.sh && bash /tmp/install-dockwer-agent-docker.sh');
+  replacement += cmd('dockerMacCdn', 'curl -fsSL "$GITHUB_BASE_URL/install-dockwer-agent-docker.sh" -o /tmp/install-dockwer-agent-docker.sh && bash /tmp/install-dockwer-agent-docker.sh');
+  replacement += '}})();';
+  return source.slice(0, start) + replacement + source.slice(end + 1);
+}
 const assetDir = path.join(root, 'assets');
 for (const name of fs.readdirSync(assetDir)) {
   const file = path.join(assetDir, name);
@@ -41,6 +58,9 @@ for (const name of fs.readdirSync(assetDir)) {
   let next = source;
   if (name.startsWith('default-')) {
     next = next.replace('C=w("https://github.com")', 'C=w("https://github.com/dayunnas/DockWer")');
+  }
+  if (name.startsWith('agents-') && next.includes('const ze=h(!1),Ue={')) {
+    next = patchAgentInstallCommands(next);
   }
   if (name.startsWith('pinned-BkkQ4RGZ')) {
     // The log viewer's execCommand fallback must place and focus its temporary

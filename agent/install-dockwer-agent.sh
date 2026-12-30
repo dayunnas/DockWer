@@ -3,7 +3,7 @@ set -euo pipefail
 
 # DockWer Agent installer for Linux (systemd).
 # One-line usage:
-#   curl -fsSL http://YOUR_DOCKWER_HOST:9028/agent/install-dockwer-agent.sh | bash
+#   curl -fsSL http://<DockWer地址>:9028/agent/install-dockwer-agent.sh | bash
 BASE_URL="${GITHUB_BASE_URL:-https://raw.githubusercontent.com/dayunnas/DockWer/main/agent}"
 BASE_URL="${BASE_URL%/}"
 INSTALL_DIR="${DOCKWER_AGENT_DIR:-/opt/dockwer-agent}"

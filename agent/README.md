@@ -14,7 +14,7 @@ DockWer Agent 是 DockWer 分布式架构中的远程节点组件，通过 API T
 直接执行 GitHub 版本时，脚本默认从 `https://raw.githubusercontent.com/dayunnas/DockWer/main/agent` 下载 `dockwer-agent.mjs`。如需走自己的服务器，可设置：
 
 ```bash
-export GITHUB_BASE_URL="http://YOUR_DOCKWER_HOST:9028/agent"
+export GITHUB_BASE_URL="http://192.168.1.10:9028/agent"  # 替换为你的 DockWer 内网地址
 ```
 
 ## 运行要求
