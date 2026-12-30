@@ -1,1 +1,0 @@
-import{M as r}from"./index-uT1pONUy.v167.js";function o(){return r.get("/groups/list")}function p(){return r.get("/groups/default")}function s(t){return r.post("/groups/create",t)}function n(t,u){return r.put(`/groups/${t}`,u)}function a(t){return r.delete(`/groups/${t}`)}function i(t){return r.post("/groups/priorities/batch",t)}export{p as a,i as b,s as c,a as d,o as g,n as u};
