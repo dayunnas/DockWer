@@ -64,8 +64,23 @@ if [ -z "$TOKEN" ]; then
   TOKEN="${INPUT_TOKEN:-$(openssl rand -hex 24 2>/dev/null || date +%s%N | sha256sum | cut -c1-48)}"
 fi
 
+# Stop an existing native node service / manually started legacy agent before
+# checking the listening port. Previously the port check ran before this stop,
+# so upgrading a running binary node always failed with "port still in use".
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl stop "$SERVICE_NAME" 2>/dev/null || true
+fi
+if command -v pkill >/dev/null 2>&1; then
+  pkill -f 'dockwer-agent.mjs' 2>/dev/null || true
+  pkill -f '/opt/dockwer-node/dockwer-go' 2>/dev/null || true
+fi
+sleep 1
+
 if command -v ss >/dev/null 2>&1 && ss -lnt 2>/dev/null | grep -qE "[:.]${PORT}[[:space:]]"; then
-  echo "端口 ${PORT} 仍被占用，请先停止占用进程：ss -lntp | grep ${PORT}" >&2
+  echo "端口 ${PORT} 仍被占用，占用进程如下：" >&2
+  ss -lntp 2>/dev/null | grep -E "[:.]${PORT}[[:space:]]" >&2 || true
+  echo "请停止占用进程后重试，或指定其他端口重新安装：" >&2
+  echo "  export DOCKWER_NODE_PORT=9030" >&2
   exit 1
 fi
 
