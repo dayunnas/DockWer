@@ -271,61 +271,58 @@ func (a *App) wsComposeLogs(ws *wsConn, r *http.Request, rawName string) {
 
 func (a *App) wsSSHTerminal(ws *wsConn, r *http.Request) {
 	cmdArgs := wsShell(ws, r)
-	cmd := exec.Command(cmdArgs[0], cmdArgs[1:]...)
-	cmd.Dir = a.stackRoot
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		_ = ws.text("\r\n[错误] " + err.Error() + "\r\n")
-		_ = ws.c.Close()
-		return
+	if _, err := os.Stat(cmdArgs[0]); err != nil {
+		if _, shErr := os.Stat("/bin/sh"); shErr == nil {
+			cmdArgs = []string{"/bin/sh"}
+		}
 	}
-	out, _ := cmd.StdoutPipe()
-	errp, _ := cmd.StderrPipe()
-	if err := cmd.Start(); err != nil {
+	base := cmdArgs[0]
+	if i := strings.LastIndex(base, "/"); i >= 0 {
+		base = base[i+1:]
+	}
+	switch base {
+	case "bash", "sh", "zsh", "dash", "ash", "ksh", "fish":
+		if len(cmdArgs) == 1 {
+			cmdArgs = append(cmdArgs, "-i")
+		}
+	}
+	sess, err := startShellSession(cmdArgs, a.stackRoot)
+	if err != nil {
 		_ = ws.text("\r\n[错误] 无法启动终端: " + err.Error() + "\r\n")
 		_ = ws.c.Close()
 		return
 	}
-	var wg sync.WaitGroup
-	pipe := func(rc io.Reader) {
-		defer wg.Done()
+	defer sess.Close()
+	go func() {
 		buf := make([]byte, 8192)
 		for {
-			n, err := rc.Read(buf)
+			n, err := sess.Read(buf)
 			if n > 0 {
 				if e := ws.text(string(buf[:n])); e != nil {
 					return
 				}
 			}
 			if err != nil {
+				_ = ws.text(`{"__dockwer_log":1,"type":"control","event":"eof"}`)
+				_ = ws.c.Close()
 				return
 			}
 		}
-	}
-	wg.Add(2)
-	go pipe(out)
-	go pipe(errp)
-	go func() {
-		wg.Wait()
-		_ = cmd.Wait()
-		_ = ws.text(`{"__dockwer_log":1,"type":"control","event":"eof"}`)
-		_ = ws.c.Close()
 	}()
 	for {
 		_, data, err := ws.c.ReadMessage()
 		if err != nil {
-			_ = cmd.Process.Kill()
 			return
 		}
 		text := string(data)
 		if strings.HasPrefix(strings.TrimSpace(text), "{") {
 			var msg map[string]any
 			if json.Unmarshal([]byte(text), &msg) == nil && stringValue(msg["type"]) == "resize" {
+				_ = sess.Resize(int(numberValue(msg["rows"])), int(numberValue(msg["cols"])))
 				continue
 			}
 		}
-		_, _ = stdin.Write([]byte(text))
+		_, _ = sess.Write([]byte(text))
 	}
 }
 
