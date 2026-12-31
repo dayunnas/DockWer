@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -254,13 +255,14 @@ func TestFileManagerPasteUploadAndEmptyZip(t *testing.T) {
 	}
 
 	// Self and subdirectory paste must fail without creating nested target dir.
-	if rr := postPaste(map[string]any{"source_path": "/src", "target_path": "/src", "operation": "copy"}); rr.Code != 400 {
+	if rr := postPaste(map[string]any{"source_path": srcDir, "target_path": srcDir, "operation": "copy"}); rr.Code != 400 {
 		t.Fatalf("paste into self: got %d, want 400: %s", rr.Code, rr.Body.String())
 	}
-	if rr := postPaste(map[string]any{"source_path": "/src", "target_path": "/src/sub", "operation": "move"}); rr.Code != 400 {
+	if rr := postPaste(map[string]any{"source_path": srcDir, "target_path": subDir, "operation": "move"}); rr.Code != 400 {
 		t.Fatalf("paste into subdir: got %d, want 400: %s", rr.Code, rr.Body.String())
 	}
-	if rr := postPaste(map[string]any{"source_path": "/src", "target_path": "/src/nonexistent/", "operation": "copy"}); rr.Code != 400 {
+	trailingSubDir := filepath.Join(srcDir, "nonexistent") + string(os.PathSeparator)
+	if rr := postPaste(map[string]any{"source_path": srcDir, "target_path": trailingSubDir, "operation": "copy"}); rr.Code != 400 {
 		t.Fatalf("paste into nonexistent trailing-slash subdir: got %d, want 400", rr.Code)
 	}
 	if _, err := os.Stat(filepath.Join(srcDir, "nonexistent")); !os.IsNotExist(err) {
@@ -268,7 +270,8 @@ func TestFileManagerPasteUploadAndEmptyZip(t *testing.T) {
 	}
 
 	// Cut onto existing target must return 409 and preserve both files.
-	if rr := postPaste(map[string]any{"source_path": "/src/hello.txt", "target_path": "/existing.txt", "operation": "cut"}); rr.Code != 409 {
+	existingFile := filepath.Join(root, "existing.txt")
+	if rr := postPaste(map[string]any{"source_path": filepath.Join(srcDir, "hello.txt"), "target_path": existingFile, "operation": "cut"}); rr.Code != 409 {
 		t.Fatalf("cut onto existing file: got %d, want 409: %s", rr.Code, rr.Body.String())
 	}
 	if got, _ := os.ReadFile(filepath.Join(root, "existing.txt")); string(got) != "keep" {
@@ -276,7 +279,7 @@ func TestFileManagerPasteUploadAndEmptyZip(t *testing.T) {
 	}
 
 	// Copy onto existing target creates unique sibling instead of overwriting.
-	if rr := postPaste(map[string]any{"source_path": "/src/hello.txt", "target_path": "/existing.txt", "operation": "copy"}); rr.Code != 200 {
+	if rr := postPaste(map[string]any{"source_path": filepath.Join(srcDir, "hello.txt"), "target_path": existingFile, "operation": "copy"}); rr.Code != 200 {
 		t.Fatalf("copy onto existing file: got %d, want 200: %s", rr.Code, rr.Body.String())
 	}
 	if got, _ := os.ReadFile(filepath.Join(root, "existing.txt")); string(got) != "keep" {
@@ -288,7 +291,7 @@ func TestFileManagerPasteUploadAndEmptyZip(t *testing.T) {
 	if err := os.MkdirAll(emptyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dlReq := httptest.NewRequest("GET", "/api/v1/finder/download?path=/emptybox", nil)
+	dlReq := httptest.NewRequest("GET", "/api/v1/finder/download?path="+url.QueryEscape(emptyDir), nil)
 	dlRR := httptest.NewRecorder()
 	mux.ServeHTTP(dlRR, dlReq)
 	if dlRR.Code != 200 {
@@ -305,7 +308,7 @@ func TestFileManagerPasteUploadAndEmptyZip(t *testing.T) {
 	// upload-folder-package rejects invalid folder_name "..".
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	_ = mw.WriteField("target_path", "/")
+	_ = mw.WriteField("target_path", root)
 	_ = mw.WriteField("folder_name", "..")
 	fw, _ := mw.CreateFormFile("file", "bundle.zip")
 	_, _ = fw.Write([]byte("not-a-zip"))
@@ -677,7 +680,7 @@ func TestSafeZipRelAndAgentProxy(t *testing.T) {
 
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	_ = mw.WriteField("target_path", "/")
+	_ = mw.WriteField("target_path", app.fileRoot())
 	_ = mw.WriteField("folder_name", "pkg")
 	fw, _ := mw.CreateFormFile("file", "pkg.zip")
 	_, _ = fw.Write(zipBuf.Bytes())
