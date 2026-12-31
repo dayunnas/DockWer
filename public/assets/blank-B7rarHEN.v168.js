@@ -1,1 +1,0 @@
-import{_ as o,o as t,A as n,f as c,aB as s}from"./index-uT1pONUy.v168.js";const a={},r={class:"main"};function _(i,f){const e=s("RouterView");return t(),n("div",r,[c(e)])}const m=o(a,[["render",_]]);export{m as default};

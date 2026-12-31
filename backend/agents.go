@@ -138,6 +138,7 @@ func (a *App) startAgentNodeUpdateTask(agent *Agent) (*Task, error) {
 			}
 		}()
 		a.tasks.Log(task.ID, fmt.Sprintf("开始更新 Agent %s 的 DockWer 节点...", agCopy.Name))
+		a.log("INFO", fmt.Sprintf("开始更新 Agent 节点 %s (%s)", agCopy.Name, agCopy.RemoteAddress))
 		oldVersion := ""
 		vctx, vcancel := context.WithTimeout(context.Background(), 15*time.Second)
 		vstatus, vraw, verr := a.remoteAgentRequest(vctx, &agCopy, "GET", "/system/app_version", nil, 15*time.Second)
@@ -171,11 +172,13 @@ func (a *App) startAgentNodeUpdateTask(agent *Agent) (*Task, error) {
 		var j map[string]any
 		_ = json.Unmarshal(raw, &j)
 		if status == 404 {
+			a.log("WARN", fmt.Sprintf("Agent 节点 %s 更新失败: 远端版本过旧，不支持自动更新", agCopy.Name))
 			a.tasks.Finish(task.ID, "failed", errors.New("远端节点版本过旧，不支持自动更新；请先在节点执行一次 install-dockwer-node.sh 升级到 v1.7.2 或更高版本"), "")
 			return
 		}
 		if status < 200 || status >= 300 || (j != nil && j["success"] == false) {
 			msg := firstNonEmpty(stringValue(j["message"]), fmt.Sprintf("Agent 返回 HTTP %d", status))
+			a.log("WARN", fmt.Sprintf("Agent 节点 %s 更新失败: %s", agCopy.Name, msg))
 			a.tasks.Finish(task.ID, "failed", fmt.Errorf("%s", msg), "")
 			return
 		}
@@ -218,14 +221,17 @@ func (a *App) startAgentNodeUpdateTask(agent *Agent) (*Task, error) {
 			}
 		}
 		if !restarted || newVersion == "" {
+			a.log("WARN", fmt.Sprintf("Agent 节点 %s 更新失败: 重启后未恢复或版本未变化", agCopy.Name))
 			a.tasks.Finish(task.ID, "failed", errors.New("节点已提交更新但重启后未恢复或版本未变化"), "")
 			return
 		}
 		if newVersion == oldVersion {
 			a.tasks.Log(task.ID, "节点已重启，当前已是最新版本: "+newVersion)
+			a.log("INFO", fmt.Sprintf("Agent 节点 %s 已重启，当前已是最新版本: %s", agCopy.Name, newVersion))
 			a.tasks.Finish(task.ID, "completed", nil, "节点已是最新版本")
 		} else {
 			a.tasks.Log(task.ID, "节点已恢复，当前版本: "+newVersion)
+			a.log("INFO", fmt.Sprintf("Agent 节点 %s 更新完成: %s -> %s", agCopy.Name, oldVersion, newVersion))
 			a.tasks.Finish(task.ID, "completed", nil, "节点更新完成")
 		}
 	}()
