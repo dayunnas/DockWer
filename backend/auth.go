@@ -161,13 +161,18 @@ func (a *App) checkPassword(password string) bool {
 	return legacySHA256(password) == stored
 }
 
-func (a *App) setPassword(password string) {
+func hashPassword(password string) string {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
-		hash = []byte(legacySHA256(password))
+		return legacySHA256(password)
 	}
+	return string(hash)
+}
+
+func (a *App) setPassword(password string) {
+	hash := hashPassword(password)
 	a.mu.Lock()
-	a.state.Auth.PasswordHash = string(hash)
+	a.state.Auth.PasswordHash = hash
 	a.mu.Unlock()
 }
 

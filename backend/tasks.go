@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -248,12 +250,15 @@ func (tm *TaskManager) StreamSSE(w http.ResponseWriter, r *http.Request, id stri
 		_, _ = io.WriteString(w, "data: {\"type\":\"error\",\"data\":{\"message\":\"任务不存在或已过期\"}}\n\n")
 		return
 	}
-	ch := make(chan TaskEvent, 1024)
-	t.subs[ch] = struct{}{}
 	logs := append([]string(nil), t.Logs...)
 	progress := map[string]any{"message": t.Message, "progress": t.Progress, "percentage": t.Percentage, "text": t.Message}
 	done := t.IsDone
 	pub := t.publicLocked()
+	var ch chan TaskEvent
+	if !done {
+		ch = make(chan TaskEvent, 1024)
+		t.subs[ch] = struct{}{}
+	}
 	tm.mu.Unlock()
 
 	send := func(ev TaskEvent) {
@@ -307,9 +312,29 @@ type SpawnResult struct {
 }
 
 func (tm *TaskManager) Spawn(id, command string, args []string, cwd string, env []string, onOutput func(string), onLine func(string)) SpawnResult {
+	return tm.SpawnContext(context.Background(), id, command, args, cwd, env, onOutput, onLine)
+}
+
+func splitCRorLF(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if atEOF && len(data) == 0 {
+		return 0, nil, nil
+	}
+	if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
+		if data[i] == '\r' && i+1 < len(data) && data[i+1] == '\n' {
+			return i + 2, data[0:i], nil
+		}
+		return i + 1, data[0:i], nil
+	}
+	if atEOF {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
+}
+
+func (tm *TaskManager) SpawnContext(ctx context.Context, id, command string, args []string, cwd string, env []string, onOutput func(string), onLine func(string)) SpawnResult {
 	tm.Start(id)
 	tm.Progress(id, 5, "正在执行...")
-	cmd := exec.Command(command, args...)
+	cmd := exec.CommandContext(ctx, command, args...)
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
@@ -329,7 +354,8 @@ func (tm *TaskManager) Spawn(id, command string, args []string, cwd string, env 
 	readPipe := func(rc io.Reader, stream string) {
 		defer wg.Done()
 		sc := bufio.NewScanner(rc)
-		sc.Buffer(make([]byte, 64*1024), 1024*1024)
+		sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+		sc.Split(splitCRorLF)
 		for sc.Scan() {
 			line := sc.Text()
 			tm.Log(id, line+"\n")

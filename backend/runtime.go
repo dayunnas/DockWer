@@ -68,29 +68,6 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.mu.RLock()
-	prev := make([]ContainerCard, len(a.state.Containers))
-	copy(prev, a.state.Containers)
-	groups := append([]Group(nil), a.state.Groups...)
-	a.mu.RUnlock()
-	prevByID := map[string]ContainerCard{}
-	prevByName := map[string]ContainerCard{}
-	for _, c := range prev {
-		prevByID[c.ID] = c
-		prevByName[c.Name] = c
-	}
-	groupName := func(id *int) *string {
-		if id == nil {
-			return nil
-		}
-		for _, g := range groups {
-			if g.ID == *id {
-				s := g.GroupName
-				return &s
-			}
-		}
-		return nil
-	}
 	metricsList := make([]ContainerMetrics, len(rawList))
 	var mwg sync.WaitGroup
 	sem := make(chan struct{}, 8)
@@ -135,10 +112,6 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 				ports[fmt.Sprintf("%d/%s", p.PrivatePort, firstNonEmpty(p.Type, "tcp"))] = strconv.Itoa(p.PublicPort)
 			}
 		}
-		old, ok := prevByID[id]
-		if !ok {
-			old, ok = prevByName[name]
-		}
 		card := ContainerCard{
 			ID: id, Name: name, Image: r.Image, Status: status, Ports: ports,
 			Created:   time.Unix(r.Created, 0).UTC().Format(time.RFC3339Nano),
@@ -151,6 +124,71 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 		if project := r.Labels["com.docker.compose.project"]; project != "" {
 			card.ComposeProject = project
 		}
+		cards = append(cards, card)
+	}
+	a.mu.Lock()
+	prevByID := make(map[string]ContainerCard, len(a.state.Containers))
+	prevByName := make(map[string]ContainerCard, len(a.state.Containers))
+	for _, c := range a.state.Containers {
+		prevByID[c.ID] = c
+		prevByName[c.Name] = c
+	}
+	var defaultGroup *Group
+	var newContainerGroupID *int
+	newContainerPosition := "first"
+	newContainerShowHome := true
+	if dash := mapValue(a.state.Settings["dashboard"]); dash != nil {
+		if v, ok := dash["new_container_default_group"]; ok && v != nil && v != "" {
+			gid := int(numberValue(v))
+			if gid > 0 {
+				newContainerGroupID = &gid
+			}
+		}
+		if pos := strings.ToLower(strings.TrimSpace(stringValue(dash["new_container_position"]))); pos == "last" || pos == "first" {
+			newContainerPosition = pos
+		}
+		newContainerShowHome = boolValue(dash["new_container_show_on_homepage"], true)
+	}
+	if newContainerGroupID != nil {
+		for _, g := range a.state.Groups {
+			if g.ID == *newContainerGroupID {
+				cp := g
+				defaultGroup = &cp
+				break
+			}
+		}
+	}
+	if defaultGroup == nil && len(a.state.Groups) > 0 {
+		sorted := append([]Group(nil), a.state.Groups...)
+		sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Priority < sorted[j].Priority })
+		g := sorted[0]
+		defaultGroup = &g
+	}
+	maxGroupPriority := 0
+	for _, c := range a.state.Containers {
+		if defaultGroup != nil && c.GroupID != nil && *c.GroupID == defaultGroup.ID && c.Priority > maxGroupPriority {
+			maxGroupPriority = c.Priority
+		}
+	}
+	groupName := func(id *int) *string {
+		if id == nil {
+			return nil
+		}
+		for _, g := range a.state.Groups {
+			if g.ID == *id {
+				s := g.GroupName
+				return &s
+			}
+		}
+		return nil
+	}
+	skipSet := parseSkipContainers(mapValue(a.state.Settings["docker_settings"])["skip_update_check_containers"])
+	for i := range cards {
+		card := &cards[i]
+		old, ok := prevByID[card.ID]
+		if !ok {
+			old, ok = prevByName[card.Name]
+		}
 		if ok {
 			card.AccessURL = old.AccessURL
 			card.InternalURL = old.InternalURL
@@ -158,42 +196,41 @@ func (a *App) syncContainers(ctx context.Context) ([]ContainerCard, error) {
 				card.Title = old.Title
 			}
 			card.ShowOnHomepage = old.ShowOnHomepage
-			if old.Priority != 0 {
-				card.Priority = old.Priority
-			}
+			card.Priority = old.Priority
 			card.IconURL = old.IconURL
 			card.GroupID = old.GroupID
 			card.OpenInNewTab = old.OpenInNewTab
 			card.HasUpdate = old.HasUpdate
+			if skipSet[card.Name] {
+				card.HasUpdate = false
+			}
 			card.GroupName = groupName(card.GroupID)
 			if card.GroupName == nil && old.GroupName != nil {
 				card.GroupName = old.GroupName
 			}
-		} else if len(groups) > 0 {
-			// DockTer assigns fresh containers to the first/default group.
-			sorted := append([]Group(nil), groups...)
-			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Priority < sorted[j].Priority })
-			gid := sorted[0].ID
-			gname := sorted[0].GroupName
-			card.GroupID = &gid
-			card.GroupName = &gname
-		}
-		if card.GroupID == nil && len(groups) > 0 {
-			sorted := append([]Group(nil), groups...)
-			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Priority < sorted[j].Priority })
-			gid := sorted[0].ID
-			gname := sorted[0].GroupName
-			card.GroupID = &gid
-			card.GroupName = &gname
+		} else {
+			if v, has := a.state.ImageUpgrades[card.Image]; has && !skipSet[card.Name] {
+				card.HasUpdate = v
+			}
+			card.ShowOnHomepage = newContainerShowHome
+			if newContainerPosition == "last" {
+				maxGroupPriority++
+				card.Priority = maxGroupPriority
+			}
+			if defaultGroup != nil {
+				// DockTer assigns fresh containers to the first/default group.
+				gid := defaultGroup.ID
+				gname := defaultGroup.GroupName
+				card.GroupID = &gid
+				card.GroupName = &gname
+			}
 		}
 		// Reuse previous stats when a one-shot read failed but container is running.
-		if status == "running" && card.MemoryLimit == 0 && ok {
+		if card.Status == "running" && card.MemoryLimit == 0 && ok {
 			card.MemoryLimit = old.MemoryLimit
 		}
-		cards = append(cards, card)
 	}
 	sort.SliceStable(cards, func(i, j int) bool { return cards[i].Created > cards[j].Created })
-	a.mu.Lock()
 	a.state.Containers = cards
 	a.mu.Unlock()
 	return cards, nil
@@ -288,15 +325,87 @@ func (a *App) statsBatch(ctx context.Context, ids []string) map[string]Container
 	return out
 }
 
-func (a *App) selfProtected(inspect map[string]any, fullID string) bool {
-	name := inspectName(inspect)
-	targets := []string{a.selfContainer, strings.TrimSpace(os.Getenv("DOCKWER_SELF_ID"))}
-	for _, t := range targets {
-		if t != "" && (t == name || t == shortID(fullID) || t == fullID) {
+func (a *App) selfIdentifiers() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(v string) {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "/")
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	if a != nil {
+		add(a.selfContainer)
+		if a.state != nil {
+			a.mu.RLock()
+			if ds := mapValue(a.state.Settings["docker_settings"]); ds != nil {
+				add(stringValue(ds["self_container"]))
+			}
+			a.mu.RUnlock()
+		}
+	}
+	add(os.Getenv("DOCKWER_SELF_CONTAINER"))
+	add(os.Getenv("DOCKWER_SELF_ID"))
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		if host, err := os.Hostname(); err == nil {
+			add(host)
+		}
+	}
+	return out
+}
+
+func (a *App) isSelfContainerIdentity(idOrName, fullID, name string) bool {
+	idOrName = strings.TrimPrefix(strings.TrimSpace(idOrName), "/")
+	fullID = strings.TrimPrefix(strings.TrimSpace(fullID), "sha256:")
+	name = strings.TrimPrefix(strings.TrimSpace(name), "/")
+	sid := shortID(fullID)
+	for _, t := range a.selfIdentifiers() {
+		if (name != "" && t == name) || (idOrName != "" && t == idOrName) || (fullID != "" && (t == fullID || t == sid)) {
 			return true
+		}
+		if len(t) >= 12 {
+			tsid := shortID(t)
+			if (sid != "" && tsid == sid) || (len(idOrName) >= 12 && tsid == shortID(idOrName)) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+func (a *App) selfProtected(inspect map[string]any, fullID string) bool {
+	return a.isSelfContainerIdentity("", fullID, inspectName(inspect))
+}
+
+func (a *App) isSelfCard(c ContainerCard) bool {
+	return a.isSelfContainerIdentity(c.ID, c.ID, c.Name)
+}
+
+func (a *App) isSelfContainer(ctx context.Context, idOrName string) bool {
+	if a.isSelfContainerIdentity(idOrName, "", "") {
+		return true
+	}
+	if a != nil && a.docker != nil {
+		if fullID, inspect, err := a.resolveContainer(ctx, idOrName); err == nil {
+			return a.selfProtected(inspect, fullID)
+		}
+	}
+	return false
+}
+
+func (a *App) containerAction(ctx context.Context, idOrName, action string) error {
+	switch action {
+	case "stop", "kill", "pause":
+		if a.isSelfContainer(ctx, idOrName) {
+			return &HTTPError{Status: 400, Message: "不能停止、暂停或终止 DockWer 自身容器，请在宿主机上操作"}
+		}
+	case "start", "restart", "unpause":
+	default:
+		return &HTTPError{Status: 400, Message: "不支持的操作: " + action}
+	}
+	return a.docker.ContainerAction(ctx, idOrName, action)
 }
 
 func (a *App) removeContainer(ctx context.Context, idOrName string, force, removeImage bool) (string, error) {
@@ -977,6 +1086,7 @@ func buildCreateBodyFromInspect(inspect map[string]any, changes map[string]any, 
 	binds := anySlice(hc["Binds"])
 	if v, ok := changes["binds"]; ok {
 		binds = anySlice(v)
+		delete(hostConfig, "Mounts")
 	}
 	portBindings := mapValue(hc["PortBindings"])
 	if pb, ok := changes["portBindings"].(map[string]any); ok {
@@ -992,6 +1102,21 @@ func buildCreateBodyFromInspect(inspect map[string]any, changes map[string]any, 
 	hostConfig["Binds"] = binds
 	hostConfig["PortBindings"] = portBindings
 	hostConfig["NetworkMode"] = networkMode
+	var networkingConfig map[string]any
+	if _, netChanged := changes["networkMode"]; !netChanged && networkMode != "host" && networkMode != "none" && !strings.HasPrefix(networkMode, "container:") {
+		if nets := mapValue(mapValue(inspect["NetworkSettings"])["Networks"]); len(nets) > 0 {
+			primary := networkMode
+			if primary == "default" {
+				primary = "bridge"
+			}
+			if ep := mapValue(nets[primary]); ep != nil {
+				epCfg := endpointConfigFromInspect(ep, shortID(stringValue(inspect["Id"])))
+				networkingConfig = map[string]any{
+					"EndpointsConfig": map[string]any{primary: epCfg},
+				}
+			}
+		}
+	}
 	if v, ok := changes["restartPolicy"]; ok {
 		hostConfig["RestartPolicy"] = v
 	}
@@ -1048,7 +1173,32 @@ func buildCreateBodyFromInspect(inspect map[string]any, changes map[string]any, 
 	if len(exposed) > 0 {
 		body["ExposedPorts"] = exposed
 	}
+	if len(networkingConfig) > 0 {
+		body["NetworkingConfig"] = networkingConfig
+	}
 	return body
+}
+
+func endpointConfigFromInspect(ep map[string]any, oldShortID string) map[string]any {
+	cfg := map[string]any{}
+	if ipam := mapValue(ep["IPAMConfig"]); len(ipam) > 0 {
+		cfg["IPAMConfig"] = cloneMap(ipam)
+	}
+	if aliases := stringSlice(ep["Aliases"]); len(aliases) > 0 {
+		filtered := make([]string, 0, len(aliases))
+		for _, a := range aliases {
+			if a != "" && a != oldShortID {
+				filtered = append(filtered, a)
+			}
+		}
+		if len(filtered) > 0 {
+			cfg["Aliases"] = filtered
+		}
+	}
+	if links := stringSlice(ep["Links"]); len(links) > 0 {
+		cfg["Links"] = links
+	}
+	return cfg
 }
 
 func (a *App) recreateContainer(ctx context.Context, inspect map[string]any, changes map[string]any, newImage, targetName string, keepOld bool) (string, error) {
@@ -1083,6 +1233,30 @@ func (a *App) recreateContainer(ctx context.Context, inspect map[string]any, cha
 			_ = a.docker.ContainerAction(ctx, fullID, "start")
 		}
 		return "", err
+	}
+	if extraNets, ok := changes["networks"].([]string); ok && len(extraNets) > 1 {
+		for _, netName := range extraNets[1:] {
+			if netName != "" && netName != extraNets[0] && netName != "host" && netName != "none" {
+				_ = a.docker.ConnectNetwork(ctx, netName, newID, nil)
+			}
+		}
+	} else if _, netChanged := changes["networkMode"]; !netChanged {
+		primary := firstNonEmpty(stringValue(mapValue(inspect["HostConfig"])["NetworkMode"]), "bridge")
+		if primary == "default" {
+			primary = "bridge"
+		}
+		if primary != "host" && primary != "none" && !strings.HasPrefix(primary, "container:") {
+			if nets := mapValue(mapValue(inspect["NetworkSettings"])["Networks"]); len(nets) > 1 {
+				for netName, rawEP := range nets {
+					if netName == primary || netName == "host" || netName == "none" {
+						continue
+					}
+					if ep := mapValue(rawEP); ep != nil {
+						_ = a.docker.ConnectNetwork(ctx, netName, newID, endpointConfigFromInspect(ep, shortID(fullID)))
+					}
+				}
+			}
+		}
 	}
 	if wasRunning {
 		if err := a.docker.ContainerAction(ctx, newID, "start"); err != nil {
@@ -1134,6 +1308,9 @@ func (a *App) updateContainerSettings(ctx context.Context, idOrName string, b ma
 			break
 		}
 	}
+	if (runtimeChange || (newName != "" && newName != oldName)) && a.selfProtected(inspect, fullID) {
+		return nil, &HTTPError{Status: 400, Message: "不能在面板内重建或修改 DockWer 自身容器的运行配置，请在宿主机上操作"}
+	}
 	applyMetaToState := func(newID string) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -1182,16 +1359,23 @@ func (a *App) updateContainerSettings(ctx context.Context, idOrName string, b ma
 		}
 		if rv, ok := b["resource_limit"].(map[string]any); ok {
 			if v, ok := rv["memory_limit"]; ok {
-				changes["memory"] = uint64(numberValue(v) * 1024 * 1024)
+				if n := numberValue(v); n >= 0 {
+					changes["memory"] = uint64(n * 1024 * 1024)
+				}
 			}
 			if v, ok := rv["cpu_weight"]; ok {
-				changes["cpuShares"] = int64(numberValue(v))
+				if n := numberValue(v); n >= 0 {
+					changes["cpuShares"] = int64(n)
+				}
 			}
 			if v, ok := rv["cpu_limit"]; ok {
-				changes["nanoCpus"] = int64(numberValue(v) * 1e9)
+				if n := numberValue(v); n >= 0 {
+					changes["nanoCpus"] = int64(n * 1e9)
+				}
 			}
 		}
 		if pv, ok := b["ports"].([]any); ok {
+			existingPB := mapValue(mapValue(inspect["HostConfig"])["PortBindings"])
 			pb := map[string]any{}
 			for _, x := range pv {
 				p := mapValue(x)
@@ -1208,7 +1392,16 @@ func (a *App) updateContainerSettings(ctx context.Context, idOrName string, b ma
 				}
 				key := cp + "/" + strings.ToLower(firstNonEmpty(stringValue(p["protocol"]), "tcp"))
 				if hp != "" && hp != "0" {
-					pb[key] = []any{map[string]any{"HostIp": "0.0.0.0", "HostPort": hp}}
+					hostIP := strings.TrimSpace(firstNonEmpty(stringValue(p["host_ip"]), stringValue(p["hostIp"]), stringValue(p["ip"])))
+					if hostIP == "" && existingPB != nil {
+						if curBindings := anySlice(existingPB[key]); len(curBindings) > 0 {
+							hostIP = strings.TrimSpace(stringValue(mapValue(curBindings[0])["HostIp"]))
+						}
+					}
+					if hostIP == "" {
+						hostIP = "0.0.0.0"
+					}
+					pb[key] = []any{map[string]any{"HostIp": hostIP, "HostPort": hp}}
 				} else {
 					pb[key] = []any{}
 				}
@@ -1216,7 +1409,7 @@ func (a *App) updateContainerSettings(ctx context.Context, idOrName string, b ma
 			changes["portBindings"] = pb
 		}
 		if vv, ok := b["volumes"].([]any); ok {
-			var binds []any
+			binds := make([]any, 0, len(vv))
 			for _, x := range vv {
 				v := mapValue(x)
 				src := firstNonEmpty(stringValue(v["host_path"]), stringValue(v["hostPath"]), stringValue(v["source"]))
@@ -1234,7 +1427,7 @@ func (a *App) updateContainerSettings(ctx context.Context, idOrName string, b ma
 			changes["binds"] = binds
 		}
 		if ev, ok := b["environment"].([]any); ok {
-			var env []any
+			env := make([]any, 0, len(ev))
 			for _, x := range ev {
 				if s, ok := x.(string); ok {
 					env = append(env, s)
@@ -1251,6 +1444,7 @@ func (a *App) updateContainerSettings(ctx context.Context, idOrName string, b ma
 		}
 		if nets := stringSlice(b["networks"]); len(nets) > 0 {
 			changes["networkMode"] = nets[0]
+			changes["networks"] = nets
 		} else if n := stringValue(b["network"]); n != "" {
 			changes["networkMode"] = n
 		}
@@ -1305,7 +1499,25 @@ func (a *App) startDockerRunTask(command string) (*Task, error) {
 	args := []string{"run"}
 	hasDetach := false
 	hasImage := false
-	valueOpts := map[string]bool{"-p": true, "--publish": true, "-v": true, "--volume": true, "-e": true, "--env": true, "--name": true, "--restart": true, "--network": true, "--hostname": true, "-u": true, "--user": true, "-w": true, "--workdir": true, "-m": true, "--memory": true, "--cpus": true, "-l": true, "--label": true}
+	valueOpts := map[string]bool{
+		"-p": true, "--publish": true, "-v": true, "--volume": true, "--mount": true,
+		"-e": true, "--env": true, "--env-file": true, "--name": true, "--restart": true,
+		"--network": true, "--net": true, "--hostname": true, "-h": true, "-u": true, "--user": true,
+		"-w": true, "--workdir": true, "-m": true, "--memory": true, "--memory-swap": true,
+		"--memory-reservation": true, "--cpus": true, "--cpu-shares": true, "-c": true,
+		"--cpu-quota": true, "--cpu-period": true, "--cpuset-cpus": true, "-l": true, "--label": true,
+		"--label-file": true, "--entrypoint": true, "--cap-add": true, "--cap-drop": true,
+		"--device": true, "--dns": true, "--dns-search": true, "--dns-option": true,
+		"--add-host": true, "--log-driver": true, "--log-opt": true, "--pull": true,
+		"--platform": true, "--pid": true, "--ipc": true, "--uts": true, "--userns": true,
+		"--cgroupns": true, "--shm-size": true, "--tmpfs": true, "--ulimit": true,
+		"--security-opt": true, "--sysctl": true, "--volumes-from": true, "--group-add": true,
+		"--stop-signal": true, "--stop-timeout": true, "--health-cmd": true,
+		"--health-interval": true, "--health-timeout": true, "--health-retries": true,
+		"--health-start-period": true, "--runtime": true, "--gpus": true, "--pids-limit": true,
+		"--mac-address": true, "--ip": true, "--ip6": true, "--link": true, "--expose": true,
+		"--cidfile": true, "--domainname": true, "--isolation": true, "-a": true, "--attach": true,
+	}
 	skipNext := false
 	for _, t := range tokens {
 		if !hasImage && skipNext {
@@ -1405,6 +1617,9 @@ func (a *App) startContainerUpdateTask(ctx context.Context, idOrName string, bod
 	if err != nil {
 		return nil, err
 	}
+	if a.selfProtected(inspect, stringValue(inspect["Id"])) {
+		return nil, &HTTPError{Status: 400, Message: "不能通过网页更新 DockWer 自身容器，请在宿主机或 Compose 页面外部命令更新"}
+	}
 	targetImage := strings.TrimSpace(stringValue(body["target_image"]))
 	if targetImage == "" {
 		targetImage = stringValue(mapValue(inspect["Config"])["Image"])
@@ -1426,6 +1641,10 @@ func (a *App) startContainerUpdateTask(ctx context.Context, idOrName string, bod
 	}
 	task := a.tasks.Create("container_update", nil)
 	containerName := inspectName(inspect)
+	oldImageID := stringValue(inspect["Image"])
+	a.mu.RLock()
+	cleanOldImages := boolValue(mapValue(a.state.Settings["docker_settings"])["clean_images_after_update"], false)
+	a.mu.RUnlock()
 	if notify {
 		go a.notifyTelegram(fmt.Sprintf("🔄 开始更新容器 %s\n镜像: %s", containerName, targetImage))
 	}
@@ -1465,6 +1684,15 @@ func (a *App) startContainerUpdateTask(ctx context.Context, idOrName string, bod
 		a.tasks.Log(task.ID, "容器更新完成")
 		_, _ = a.syncContainers(context.Background())
 		a.clearContainerUpdateFlag(containerName, newID, targetImage)
+		if cleanOldImages && oldImageID != "" {
+			if newInspect, ierr := a.docker.InspectContainer(context.Background(), newID); ierr == nil {
+				if newImageID := stringValue(newInspect["Image"]); newImageID != "" && newImageID != oldImageID {
+					if rerr := a.docker.RemoveImage(context.Background(), oldImageID, false); rerr == nil {
+						a.tasks.Log(task.ID, "已清理旧镜像: "+shortID(oldImageID))
+					}
+				}
+			}
+		}
 		a.tasks.Finish(task.ID, "completed", nil, "容器更新完成")
 		if notify {
 			go a.notifyTelegram(fmt.Sprintf("✅ 容器更新成功: %s\n镜像: %s", containerName, targetImage))

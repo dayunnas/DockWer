@@ -67,8 +67,11 @@ export function createApp(options = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', true);
-  app.use(express.json({ limit: '30mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  const jsonParser = express.json({ limit: '30mb' });
+  const urlencodedParser = express.urlencoded({ extended: true, limit: '10mb' });
+  const isAgentProxyReq = (req) => real && /^\/api\/v1\/agents\/[^/]+\//.test(req.path);
+  app.use((req, res, next) => (isAgentProxyReq(req) ? next() : jsonParser(req, res, next)));
+  app.use((req, res, next) => (isAgentProxyReq(req) ? next() : urlencodedParser(req, res, next)));
 
   registerPublicRoutes(app, ctx);
 
@@ -86,19 +89,27 @@ export function createApp(options = {}) {
         if (!agent.enabled) return res.status(503).json({ success: false, message: 'Agent 已禁用或离线' });
         if (req.path === '/ssh/terminal') return res.status(400).json({ success: false, message: '终端请使用 WebSocket 连接' });
         const headers = { Authorization: `Bearer ${agent.token}`, 'X-API-Token': agent.token };
-        let body;
-        if (!['GET', 'HEAD'].includes(req.method)) {
-          headers['Content-Type'] = 'application/json';
-          body = JSON.stringify(req.body ?? {});
-        }
+        if (req.headers['content-type']) headers['Content-Type'] = req.headers['content-type'];
+        if (req.headers['content-length']) headers['Content-Length'] = req.headers['content-length'];
+        if (req.headers.range) headers.Range = req.headers.range;
+        const hasBody = !['GET', 'HEAD'].includes(req.method);
         // Forward to the remote DockWer-compatible API. The bundled lightweight
         // agent also accepts the /api/v1 prefix for its basic endpoints.
         const url = String(agent.remote_address).replace(/\/+$/, '') + '/api/v1' + req.url;
-        const r = await fetch(url, { method: req.method, headers, body, signal: AbortSignal.timeout(30000) });
-        const buf = Buffer.from(await r.arrayBuffer());
+        const fetchInit = { method: req.method, headers, signal: AbortSignal.timeout(120000) };
+        if (hasBody) {
+          fetchInit.body = req;
+          fetchInit.duplex = 'half';
+        }
+        const r = await fetch(url, fetchInit);
         res.status(r.status);
-        res.setHeader('Content-Type', r.headers.get('content-type') || 'application/json');
-        res.send(buf);
+        for (const h of ['content-type', 'content-disposition', 'content-length', 'cache-control', 'accept-ranges', 'content-range']) {
+          const v = r.headers.get(h);
+          if (v) res.setHeader(h, v);
+        }
+        if (!r.body) return res.end();
+        const { Readable } = await import('node:stream');
+        Readable.fromWeb(r.body).pipe(res);
       }).catch((e) => {
         if (!res.headersSent) res.status(502).json({ success: false, message: `无法连接 Agent: ${e.message}` });
       });

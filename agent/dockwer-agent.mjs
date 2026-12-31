@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * DockWer Agent — lightweight remote Docker node service.
- * Requires Node.js 18+ and an accessible Docker CLI.
+ * Requires Node.js 18+ and Docker socket (/var/run/docker.sock) or Docker CLI.
  * Configure with: DOCKWER_API_TOKEN, DOCKWER_API_PORT (19029), DOCKWER_STACK_DIR.
  */
 import http from 'node:http';
@@ -25,6 +25,37 @@ function run(cmd, args, timeout = 30000) {
       resolve({ ok: !error, stdout: String(stdout || ''), stderr: String(stderr || ''), error });
     });
   });
+}
+function dockerSocketPath() {
+  const host = String(process.env.DOCKER_HOST || '').trim();
+  if (host.startsWith('unix://')) return host.slice('unix://'.length);
+  if (host && !host.startsWith('unix://')) return '';
+  const sock = String(process.env.DOCKER_SOCKET || '/var/run/docker.sock').trim();
+  return fs.existsSync(sock) ? sock : '';
+}
+function dockerAPI(method, reqPath, timeout = 30000) {
+  const socketPath = dockerSocketPath();
+  if (!socketPath) return null;
+  return new Promise((resolve) => {
+    const req = http.request({ socketPath, path: reqPath, method, timeout }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        resolve({ usedSocket: true, status: res.statusCode || 500, body });
+      });
+    });
+    req.on('timeout', () => { req.destroy(new Error('Docker socket timeout')); });
+    req.on('error', (err) => { resolve({ usedSocket: true, status: 500, body: err.message, error: err }); });
+    req.end();
+  });
+}
+function parseSocketError(body, fallback) {
+  try {
+    const j = JSON.parse(body);
+    if (j && j.message) return String(j.message);
+  } catch {}
+  return String(body || fallback).trim() || fallback;
 }
 function safeEqual(a, b) {
   const aa = Buffer.from(String(a)); const bb = Buffer.from(String(b));
@@ -73,7 +104,35 @@ function parsePorts(portString = '') {
   }
   return out;
 }
+function isSelfTarget(idOrName) {
+  const v = String(idOrName || '').replace(/^\/+/, '');
+  return v !== '' && (v === SELF_CONTAINER || v === os.hostname());
+}
+function mapSocketContainer(c) {
+  const name = Array.isArray(c.Names) && c.Names[0] ? String(c.Names[0]).replace(/^\/+/, '') : '';
+  const ports = {};
+  for (const p of Array.isArray(c.Ports) ? c.Ports : []) {
+    if (p.PrivatePort > 0 && p.PublicPort > 0) {
+      ports[`${p.PrivatePort}/${String(p.Type || 'tcp').toLowerCase()}`] = String(p.PublicPort);
+    }
+  }
+  return {
+    id: c.Id, name, title: name, image: c.Image, status: String(c.State || '').toLowerCase(), state: c.State,
+    ports, created: c.Created ? new Date(Number(c.Created) * 1000).toISOString() : '',
+    started_at: null, finished_at: null,
+    compose_project: (c.Labels && c.Labels['com.docker.compose.project']) || null,
+    has_update: false, icon_url: '', card_type: 'container_card', show_on_homepage: false, priority: 1,
+  };
+}
 async function listContainers() {
+  const sockRes = await dockerAPI('GET', '/containers/json?all=1');
+  if (sockRes) {
+    if (sockRes.error || sockRes.status >= 400) {
+      throw new Error(parseSocketError(sockRes.body, 'Docker daemon unavailable'));
+    }
+    const list = JSON.parse(sockRes.body || '[]');
+    return (Array.isArray(list) ? list : []).map(mapSocketContainer).filter((c) => !isSelfTarget(c.name) && !isSelfTarget(c.id));
+  }
   const r = await run('docker', ['ps', '-a', '--no-trunc', '--format', '{{json .}}']);
   if (!r.ok) throw new Error(r.stderr.trim() || 'Docker daemon unavailable');
   return r.stdout.trim().split(/\r?\n/).filter(Boolean).map((line) => {
@@ -86,11 +145,49 @@ async function listContainers() {
         has_update: false, icon_url: '', card_type: 'container_card', show_on_homepage: false, priority: 1,
       };
     } catch { return null; }
-  }).filter(Boolean).filter((c) => c.name !== SELF_CONTAINER);
+  }).filter(Boolean).filter((c) => !isSelfTarget(c.name) && !isSelfTarget(c.id));
+}
+async function containerAction(id, action) {
+  if (['stop', 'kill', 'pause'].includes(action)) {
+    if (isSelfTarget(id)) {
+      return { status: 400, ok: false, message: 'Cannot stop, pause, or kill DockWer Agent itself' };
+    }
+    const inspect = await dockerAPI('GET', `/containers/${encodeURIComponent(id)}/json`, 10000);
+    if (inspect && !inspect.error && inspect.status < 400) {
+      try {
+        const info = JSON.parse(inspect.body);
+        if (isSelfTarget(info.Name) || isSelfTarget(info.Id)) {
+          return { status: 400, ok: false, message: 'Cannot stop, pause, or kill DockWer Agent itself' };
+        }
+      } catch {}
+    } else if (!inspect) {
+      const cliInspect = await run('docker', ['inspect', '--format', '{{.Id}}\n{{.Name}}', id], 5000);
+      if (cliInspect.ok && cliInspect.stdout.split(/\r?\n/).some((line) => isSelfTarget(line.trim()))) {
+        return { status: 400, ok: false, message: 'Cannot stop, pause, or kill DockWer Agent itself' };
+      }
+    }
+  }
+  const sockRes = await dockerAPI('POST', `/containers/${encodeURIComponent(id)}/${action}`, 120000);
+  if (sockRes) {
+    const ok = !sockRes.error && sockRes.status < 400;
+    return {
+      status: ok ? 200 : (sockRes.status === 404 ? 404 : 500),
+      ok,
+      message: ok ? `容器${action}成功` : parseSocketError(sockRes.body, 'Docker action failed'),
+    };
+  }
+  const r = await run('docker', [action, id], 120000);
+  return { status: r.ok ? 200 : 500, ok: r.ok, message: r.ok ? `容器${action}成功` : r.stderr.trim() };
 }
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = decodeURIComponent(url.pathname).replace(/^\/api\/v1(?=\/|$)/, '') || '/';
+  let url;
+  let pathname;
+  try {
+    url = new URL(req.url || '/', 'http://localhost');
+    pathname = decodeURIComponent(url.pathname).replace(/^\/api\/v1(?=\/|$)/, '') || '/';
+  } catch {
+    return json(res, 400, { success: false, message: 'Invalid request URL' });
+  }
   if (pathname === '/health' || pathname === '/') return json(res, 200, { status: 'ok', service: 'dockwer-agent', version: VERSION });
   if (!auth(req, url)) return json(res, 401, { success: false, message: 'Unauthorized: invalid DockWer API token' });
   try {
@@ -98,22 +195,28 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/containers/list' && req.method === 'GET') return json(res, 200, { success: true, data: await listContainers() });
     let m = pathname.match(/^\/containers\/([a-zA-Z0-9_.-]+)\/action$/);
     if (m && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      let body;
+      try { body = JSON.parse((await readBody(req)) || '{}'); }
+      catch { return json(res, 400, { success: false, message: 'Invalid JSON body' }); }
       const action = String(body.action || '');
-      const map = { start: ['start', [m[1]]], stop: ['stop', [m[1]]], restart: ['restart', [m[1]]] };
-      if (!map[action]) return json(res, 400, { success: false, message: 'Unsupported action' });
-      const r = await run('docker', [map[action][0], ...map[action][1]], 120000);
-      return json(res, r.ok ? 200 : 500, { success: r.ok, message: r.ok ? `容器${action}成功` : r.stderr.trim() });
+      if (!['start', 'stop', 'restart', 'pause', 'unpause', 'kill'].includes(action)) {
+        return json(res, 400, { success: false, message: 'Unsupported action' });
+      }
+      const r = await containerAction(m[1], action);
+      return json(res, r.status, { success: r.ok, message: r.message });
     }
     if (pathname === '/compose/list' && req.method === 'GET') {
       const projects = [];
       if (fs.existsSync(STACK_DIR)) {
         for (const name of fs.readdirSync(STACK_DIR)) {
           const dir = path.join(STACK_DIR, name);
-          if (!fs.statSync(dir).isDirectory()) continue;
-          const file = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
-          if (!file) continue;
-          projects.push({ name, path: dir, status: 'stopped', services: [], created: fs.statSync(file).birthtime.toISOString(), updated: fs.statSync(file).mtime.toISOString() });
+          try {
+            if (!fs.statSync(dir).isDirectory()) continue;
+            const file = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+            if (!file) continue;
+            const fst = fs.statSync(file);
+            projects.push({ name, path: dir, status: 'stopped', services: [], created: fst.birthtime.toISOString(), updated: fst.mtime.toISOString() });
+          } catch {}
         }
       }
       return json(res, 200, { success: true, data: projects });

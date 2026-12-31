@@ -27,7 +27,20 @@ func (e *HTTPError) Error() string { return e.Message }
 type HTTPClient struct{ client *http.Client }
 
 func NewHTTPClient() *HTTPClient {
-	return &HTTPClient{client: &http.Client{Timeout: 30 * time.Second}}
+	return NewHTTPClientWithProxy(http.ProxyFromEnvironment)
+}
+
+func NewHTTPClientWithProxy(proxyFn func(*http.Request) (*url.URL, error)) *HTTPClient {
+	if proxyFn == nil {
+		proxyFn = http.ProxyFromEnvironment
+	}
+	tr := &http.Transport{
+		Proxy:               proxyFn,
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     90 * time.Second,
+	}
+	return &HTTPClient{client: &http.Client{Timeout: 30 * time.Second, Transport: tr}}
 }
 
 func (c *HTTPClient) Do(req *http.Request) (*http.Response, error) { return c.client.Do(req) }
@@ -438,6 +451,14 @@ func (d *DockerClient) CreateNetwork(ctx context.Context, body map[string]any) (
 
 func (d *DockerClient) RemoveNetwork(ctx context.Context, id string) error {
 	return d.do(ctx, "DELETE", "/networks/"+url.PathEscape(id), nil, nil)
+}
+
+func (d *DockerClient) ConnectNetwork(ctx context.Context, networkID, containerID string, endpointConfig map[string]any) error {
+	body := map[string]any{"Container": containerID}
+	if len(endpointConfig) > 0 {
+		body["EndpointConfig"] = endpointConfig
+	}
+	return d.do(ctx, "POST", "/networks/"+url.PathEscape(networkID)+"/connect", body, nil)
 }
 
 type Volume struct {

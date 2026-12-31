@@ -37,6 +37,6 @@ EXPOSE 9028
 VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:9028/api/v1/system/theme >/dev/null || exit 1
+  CMD wget -qO- "http://127.0.0.1:${DOCKWER_PORT:-9028}/api/v1/system/theme" >/dev/null || exit 1
 
 CMD ["/app/dockwer-go"]

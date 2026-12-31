@@ -29,7 +29,7 @@ services:
       #   - /opt/compose:/opt/compose
       - dockwer-stacks:/opt/compose
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9028/api/v1/system/theme >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${DOCKWER_PORT:-9028}/api/v1/system/theme >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

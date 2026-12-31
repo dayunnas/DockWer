@@ -48,21 +48,22 @@ if command -v docker >/dev/null 2>&1; then
   done
 fi
 
+prompt_with_default() {
+  local var_name="$1" prompt="$2" default_val="$3"
+  local val="${!var_name:-}"
+  if [ -z "$val" ] && [ -r /dev/tty ]; then
+    read -r -p "$prompt" val </dev/tty || true
+  fi
+  printf -v "$var_name" '%s' "${val:-$default_val}"
+}
+
 PORT="${DOCKWER_NODE_PORT:-}"
-if [ -z "$PORT" ]; then
-  read -r -p "DockWer 完整节点端口 [9029]: " INPUT_PORT || true
-  PORT="${INPUT_PORT:-9029}"
-fi
+prompt_with_default PORT "DockWer 完整节点端口 [9029]: " "9029"
 STACK_DIR="${DOCKWER_NODE_STACK_DIR:-}"
-if [ -z "$STACK_DIR" ]; then
-  read -r -p "Compose 项目根目录 [/opt/compose]: " INPUT_STACK || true
-  STACK_DIR="${INPUT_STACK:-/opt/compose}"
-fi
+prompt_with_default STACK_DIR "Compose 项目根目录 [/opt/compose]: " "/opt/compose"
 TOKEN="${DOCKWER_API_TOKEN:-}"
-if [ -z "$TOKEN" ]; then
-  read -r -p "API Token（留空自动生成）: " INPUT_TOKEN || true
-  TOKEN="${INPUT_TOKEN:-$(openssl rand -hex 24 2>/dev/null || date +%s%N | sha256sum | cut -c1-48)}"
-fi
+DEFAULT_TOKEN="$(openssl rand -hex 24 2>/dev/null || date +%s%N | sha256sum | cut -c1-48)"
+prompt_with_default TOKEN "API Token（留空自动生成）: " "$DEFAULT_TOKEN"
 
 # Stop an existing native node service / manually started legacy agent before
 # checking the listening port. Previously the port check ran before this stop,

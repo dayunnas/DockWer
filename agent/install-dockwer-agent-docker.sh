@@ -8,12 +8,22 @@ WORK_DIR="${DOCKWER_AGENT_DIR:-$HOME/.dockwer-agent}"
 mkdir -p "$WORK_DIR"
 curl -fsSL "$BASE_URL/dockwer-agent.mjs" -o "$WORK_DIR/dockwer-agent.mjs"
 
-read -r -p "API 端口 [19029]: " INPUT_PORT || true
-PORT="${INPUT_PORT:-19029}"
-read -r -p "宿主机 Compose 根目录 [/mnt/compose]: " INPUT_STACK || true
-STACK_DIR="${INPUT_STACK:-/mnt/compose}"
-read -r -p "API Token（留空自动生成）: " INPUT_TOKEN || true
-TOKEN="${INPUT_TOKEN:-$(openssl rand -hex 24 2>/dev/null || date +%s%N | md5sum | cut -c1-32)}"
+prompt_with_default() {
+  local var_name="$1" prompt="$2" default_val="$3"
+  local val="${!var_name:-}"
+  if [ -z "$val" ] && [ -r /dev/tty ]; then
+    read -r -p "$prompt" val </dev/tty || true
+  fi
+  printf -v "$var_name" '%s' "${val:-$default_val}"
+}
+
+PORT="${DOCKWER_API_PORT:-}"
+prompt_with_default PORT "API 端口 [19029]: " "19029"
+STACK_DIR="${DOCKWER_STACK_DIR:-}"
+prompt_with_default STACK_DIR "宿主机 Compose 根目录 [/mnt/compose]: " "/mnt/compose"
+TOKEN="${DOCKWER_API_TOKEN:-}"
+DEFAULT_TOKEN="$(openssl rand -hex 24 2>/dev/null || date +%s%N | md5sum | cut -c1-32)"
+prompt_with_default TOKEN "API Token（留空自动生成）: " "$DEFAULT_TOKEN"
 mkdir -p "$STACK_DIR"
 
 cat > "$WORK_DIR/docker-compose.yml" <<EOF
@@ -28,6 +38,7 @@ services:
       - DOCKWER_API_TOKEN=$TOKEN
       - DOCKWER_STACK_DIR=/opt/docker-compose
       - DOCKWER_SELF_CONTAINER=dockwer-agent
+      - DOCKER_SOCKET=/var/run/docker.sock
       - TZ=Asia/Shanghai
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

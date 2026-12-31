@@ -13,12 +13,22 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 curl -fsSL "$BASE_URL/dockwer-agent.mjs" -o "$INSTALL_DIR/dockwer-agent.mjs"
 
-read -r -p "API 端口 [19029]: " INPUT_PORT || true
-PORT="${INPUT_PORT:-19029}"
-read -r -p "Compose 根目录 [$HOME/docker]: " INPUT_STACK || true
-STACK_DIR="${INPUT_STACK:-$HOME/docker}"
-read -r -p "API Token（留空自动生成）: " INPUT_TOKEN || true
-TOKEN="${INPUT_TOKEN:-$(openssl rand -hex 24)}"
+prompt_with_default() {
+  local var_name="$1" prompt="$2" default_val="$3"
+  local val="${!var_name:-}"
+  if [ -z "$val" ] && [ -r /dev/tty ]; then
+    read -r -p "$prompt" val </dev/tty || true
+  fi
+  printf -v "$var_name" '%s' "${val:-$default_val}"
+}
+
+PORT="${DOCKWER_API_PORT:-}"
+prompt_with_default PORT "API 端口 [19029]: " "19029"
+STACK_DIR="${DOCKWER_STACK_DIR:-}"
+prompt_with_default STACK_DIR "Compose 根目录 [$HOME/docker]: " "$HOME/docker"
+TOKEN="${DOCKWER_API_TOKEN:-}"
+DEFAULT_TOKEN="$(openssl rand -hex 24)"
+prompt_with_default TOKEN "API Token（留空自动生成）: " "$DEFAULT_TOKEN"
 mkdir -p "$STACK_DIR"
 
 cat > "$PLIST" <<EOF

@@ -87,7 +87,7 @@ func (a *App) registerDocker(mux *http.ServeMux) {
 			if action == "remove" || action == "delete" {
 				_, err = a.removeContainer(r.Context(), id, false, removeImage)
 			} else {
-				err = a.docker.ContainerAction(r.Context(), id, action)
+				err = a.containerAction(r.Context(), id, action)
 			}
 			if err != nil {
 				failed = append(failed, map[string]any{"id": id, "error": err.Error()})
@@ -107,7 +107,7 @@ func (a *App) registerDocker(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/containers/by-name/{name}/action", func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.PathValue("name"), "/")
 		action := stringValue(readBodyMap(r)["action"])
-		if err := a.docker.ContainerAction(r.Context(), name, action); err != nil {
+		if err := a.containerAction(r.Context(), name, action); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -134,7 +134,7 @@ func (a *App) registerDocker(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/containers/{id}/action", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		action := stringValue(readBodyMap(r)["action"])
-		if err := a.docker.ContainerAction(r.Context(), id, action); err != nil {
+		if err := a.containerAction(r.Context(), id, action); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -535,7 +535,7 @@ func (a *App) registerDocker(mux *http.ServeMux) {
 		b := readBodyMap(r)
 		name := strings.TrimSpace(stringValue(b["name"]))
 		if name == "" {
-			writeJSON(w, 200, map[string]any{"data": nil, "message": "创建卷失败: 创建卷失败: 请输入卷名称", "success": false})
+			writeJSON(w, 200, map[string]any{"data": nil, "message": "创建卷失败: 请输入卷名称", "success": false})
 			return
 		}
 		body := map[string]any{"Name": name, "Driver": firstNonEmpty(stringValue(b["driver"]), "local")}
@@ -547,7 +547,7 @@ func (a *App) registerDocker(mux *http.ServeMux) {
 		}
 		v, err := a.docker.CreateVolume(r.Context(), body)
 		if err != nil {
-			writeJSON(w, 200, map[string]any{"data": nil, "message": "创建卷失败: 创建卷失败: " + err.Error(), "success": false})
+			writeJSON(w, 200, map[string]any{"data": nil, "message": "创建卷失败: " + err.Error(), "success": false})
 			return
 		}
 		writeOK(w, map[string]any{"id": v.Name, "name": v.Name, "driver": v.Driver, "mountpoint": v.Mountpoint}, "卷创建成功")

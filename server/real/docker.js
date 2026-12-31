@@ -1145,12 +1145,6 @@ export class DockerRuntime extends EventEmitter {
     return this._iconFor(p.name);
   }
 
-  startComposeTask(name, action, { forceRebuild = false } = {}) {
-    const p = this.findComposeProject(name);
-    // findComposeProject is async; callers await a promise below.
-    return p;
-  }
-
   async enqueueComposeTask(name, action, { forceRebuild = false } = {}) {
     const p = await this.findComposeProject(name);
     if (!p) throw Object.assign(new Error('项目不存在'), { statusCode: 404 });

@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -207,7 +210,10 @@ type State struct {
 
 type App struct {
 	mu             sync.RWMutex
+	saveMu         sync.Mutex
 	logMu          sync.Mutex
+	loginMu        sync.Mutex
+	loginFailures  map[string][]time.Time
 	state          *State
 	rootDir        string
 	dataDir        string
@@ -232,6 +238,24 @@ type App struct {
 	totalTx        uint64
 	metricsMu      sync.Mutex
 	metricsCache   map[string]cachedMetric
+}
+
+func (a *App) httpProxyURL(req *http.Request) (*url.URL, error) {
+	if a != nil && a.state != nil {
+		a.mu.RLock()
+		gs := mapValue(a.state.Settings["global_settings"])
+		raw := ""
+		if gs != nil {
+			raw = strings.TrimSpace(stringValue(gs["http_proxy"]))
+		}
+		a.mu.RUnlock()
+		if raw != "" {
+			if u, err := url.Parse(raw); err == nil && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "socks5") && u.Host != "" {
+				return u, nil
+			}
+		}
+	}
+	return http.ProxyFromEnvironment(req)
 }
 
 type cachedMetric struct {
@@ -290,9 +314,65 @@ func deepMergeOverwrite(dst, src map[string]any) {
 }
 
 func deepCopyValue(v any) any {
+	switch v.(type) {
+	case map[string]any, []any, []string, map[string]string, []map[string]any:
+		return cloneAny(v)
+	}
 	b, _ := json.Marshal(v)
 	var out any
 	_ = json.Unmarshal(b, &out)
+	return out
+}
+
+func cloneAny(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		return cloneMap(x)
+	case []any:
+		if x == nil {
+			return nil
+		}
+		out := make([]any, len(x))
+		for i, val := range x {
+			out[i] = cloneAny(val)
+		}
+		return out
+	case []string:
+		if x == nil {
+			return nil
+		}
+		return append([]string(nil), x...)
+	case map[string]string:
+		if x == nil {
+			return nil
+		}
+		out := make(map[string]string, len(x))
+		for k, val := range x {
+			out[k] = val
+		}
+		return out
+	case []map[string]any:
+		if x == nil {
+			return nil
+		}
+		out := make([]map[string]any, len(x))
+		for i, val := range x {
+			out[i] = cloneMap(val)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func cloneMap(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = cloneAny(v)
+	}
 	return out
 }
 
@@ -320,9 +400,10 @@ func NewApp() (*App, error) {
 		logSubs:        map[chan string]struct{}{},
 		tasks:          NewTaskManager(),
 		selfContainer:  envOr("DOCKWER_SELF_CONTAINER", "dockwer"),
-		httpClient:     NewHTTPClient(),
+		loginFailures:  map[string][]time.Time{},
 		metricsCache:   map[string]cachedMetric{},
 	}
+	app.httpClient = NewHTTPClientWithProxy(app.httpProxyURL)
 	app.jwtSecret = ""
 	state, err := app.loadOrInitState()
 	if err != nil {
@@ -368,17 +449,6 @@ func (a *App) loadOrInitState() (*State, error) {
 			Runtime:           "real",
 		}
 	}
-	if st.Settings == nil {
-		st.Settings = defaultSettings()
-	} else {
-		deepMergeDefaults(st.Settings, defaultSettings())
-	}
-	if se, ok := st.Settings["search_engines_settings"]; ok {
-		st.Settings["search_engines"] = se
-	}
-	if st.Configs == nil {
-		st.Configs = map[string]any{}
-	}
 	st.ComposeIcons = map[string]IconSetting{}
 	// ComposeIcons may exist in JSON even when empty map was reset above; reload it.
 	if loaded && st.Runtime == "real" {
@@ -389,10 +459,43 @@ func (a *App) loadOrInitState() (*State, error) {
 			}
 		}
 	}
-	if st.Runtime != "real" {
-		st.Runtime = "real"
+	a.normalizeState(st)
+	a.jwtSecret = st.JWTSecret
+	return st, nil
+}
+
+func (a *App) normalizeState(st *State) {
+	if st.Version == 0 {
+		st.Version = 1
 	}
-	if st.Groups == nil || len(st.Groups) == 0 {
+	if strings.TrimSpace(st.Auth.Username) == "" {
+		st.Auth.Username = "admin"
+	}
+	if st.Auth.PasswordHash == "" {
+		st.Auth.PasswordHash = legacySHA256("password")
+	}
+	if st.Auth.Level == "" {
+		st.Auth.Level = "Standard"
+	}
+	if st.Settings == nil {
+		st.Settings = defaultSettings()
+	} else {
+		deepMergeDefaults(st.Settings, defaultSettings())
+	}
+	if se, ok := st.Settings["search_engines_settings"]; ok {
+		st.Settings["search_engines"] = cloneAny(se)
+	}
+	if st.Configs == nil {
+		st.Configs = map[string]any{}
+	}
+	if st.CurrentBackground == nil {
+		st.CurrentBackground = map[string]any{"desktop": nil, "mobile": nil}
+	}
+	if st.ComposeIcons == nil {
+		st.ComposeIcons = map[string]IconSetting{}
+	}
+	st.Runtime = "real"
+	if len(st.Groups) == 0 {
 		st.Groups = []Group{{ID: 1, GroupName: "默认分组", Priority: 1}}
 	}
 	if st.ImportedFromDockter && (st.Auth.Level == "" || st.Auth.Level == "Professional") {
@@ -416,21 +519,37 @@ func (a *App) loadOrInitState() (*State, error) {
 	if st.CustomCards == nil {
 		st.CustomCards = []CustomCard{}
 	}
+	if st.Containers == nil {
+		st.Containers = []ContainerCard{}
+	}
+	if st.Agents == nil {
+		st.Agents = []Agent{}
+	}
+	if st.Logs == nil {
+		st.Logs = []string{}
+	}
+	if st.AgentDailyTraffic == nil {
+		st.AgentDailyTraffic = map[string]map[string]AgentTrafficDay{}
+	}
+	if st.ImageUpgrades == nil {
+		st.ImageUpgrades = map[string]bool{}
+	}
+	if st.UpdateNotified == nil {
+		st.UpdateNotified = map[string]bool{}
+	}
 	if st.JWTSecret == "" {
 		st.JWTSecret = randomHex(48)
 	}
-	a.jwtSecret = st.JWTSecret
 	// Default directory for the real filesystem.
 	fileRoot := a.fileRoot()
 	ds, _ := st.Settings["file_manager_settings"].(map[string]any)
 	if ds == nil {
-		ds = map[string]any{"show_hidden_files": false, "default_dir": fileRoot}
+		ds = map[string]any{"show_hidden_files": false, "default_dir": filepath.ToSlash(fileRoot)}
 		st.Settings["file_manager_settings"] = ds
 	}
 	if s, _ := ds["default_dir"].(string); s == "" {
 		ds["default_dir"] = filepath.ToSlash(fileRoot)
 	}
-	return st, nil
 }
 
 func legacySHA256(s string) string {
@@ -484,19 +603,44 @@ func (a *App) composeFilename() string {
 
 func (a *App) statePath() string { return filepath.Join(a.dataDir, "state.json") }
 
-func (a *App) saveLocked() error {
+func (a *App) marshalStateLocked() ([]byte, error) {
 	// log() appends to state.Logs under logMu without holding mu.
 	a.logMu.Lock()
-	b, err := json.MarshalIndent(a.state, "", "  ")
-	a.logMu.Unlock()
+	defer a.logMu.Unlock()
+	return json.MarshalIndent(a.state, "", "  ")
+}
+
+func (a *App) saveLocked() error {
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	b, err := a.marshalStateLocked()
 	if err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.%d.tmp", a.statePath(), os.Getpid())
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.CreateTemp(a.dataDir, "state-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, a.statePath())
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		return err
+	}
+	_ = f.Chmod(0o600)
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, a.statePath()); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func (a *App) save() error {
@@ -626,6 +770,13 @@ func numberValue(v any) float64 {
 	case json.Number:
 		f, _ := n.Float64()
 		return f
+	case string:
+		s := strings.TrimSpace(n)
+		if s != "" {
+			if f, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+				return f
+			}
+		}
 	}
 	return 0
 }
@@ -645,6 +796,11 @@ func anySlice(v any) []any {
 }
 
 func stringSlice(v any) []string {
+	if ss, ok := v.([]string); ok {
+		out := make([]string, len(ss))
+		copy(out, ss)
+		return out
+	}
 	arr := anySlice(v)
 	out := make([]string, 0, len(arr))
 	for _, x := range arr {

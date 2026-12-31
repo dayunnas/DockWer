@@ -24,23 +24,108 @@ import (
 	"golang.org/x/text/transform"
 )
 
+func loginClientKey(r *http.Request) string {
+	if fwd := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); fwd != "" {
+		return fwd
+	}
+	if rip := strings.TrimSpace(r.Header.Get("X-Real-IP")); rip != "" {
+		return rip
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func (a *App) loginRateLimited(key string) bool {
+	if a == nil || key == "" {
+		return false
+	}
+	now := time.Now()
+	cutoff := now.Add(-2 * time.Minute)
+	a.loginMu.Lock()
+	defer a.loginMu.Unlock()
+	if a.loginFailures == nil {
+		return false
+	}
+	list := a.loginFailures[key]
+	kept := list[:0]
+	for _, t := range list {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) == 0 {
+		delete(a.loginFailures, key)
+		return false
+	}
+	a.loginFailures[key] = kept
+	return len(kept) >= 10
+}
+
+func (a *App) recordLoginFailure(key string) {
+	if a == nil || key == "" {
+		return
+	}
+	now := time.Now()
+	cutoff := now.Add(-2 * time.Minute)
+	a.loginMu.Lock()
+	defer a.loginMu.Unlock()
+	if a.loginFailures == nil {
+		a.loginFailures = map[string][]time.Time{}
+	}
+	list := a.loginFailures[key]
+	kept := list[:0]
+	for _, t := range list {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	a.loginFailures[key] = append(kept, now)
+}
+
+func (a *App) clearLoginFailures(key string) {
+	if a == nil || key == "" {
+		return
+	}
+	a.loginMu.Lock()
+	delete(a.loginFailures, key)
+	a.loginMu.Unlock()
+}
+
 func (a *App) registerPublic(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
 		if a.nodeOnlyMode() {
 			writeJSON(w, 403, map[string]any{"detail": "远程节点已禁用网页登录", "success": false, "message": "远程节点已禁用网页登录，请通过 API Token 访问"})
 			return
 		}
+		clientKey := loginClientKey(r)
+		if a.loginRateLimited(clientKey) {
+			writeJSON(w, 429, map[string]any{"detail": "登录尝试过于频繁，请稍后再试", "success": false, "message": "登录尝试过于频繁，请稍后再试"})
+			return
+		}
 		b := readBodyMap(r)
 		username, password := stringValue(b["username"]), stringValue(b["password"])
-		if username != a.state.Auth.Username || !a.checkPassword(password) {
+		a.mu.RLock()
+		wantUser, level := a.state.Auth.Username, a.state.Auth.Level
+		a.mu.RUnlock()
+		if username == "" || password == "" || username != wantUser || !a.checkPassword(password) {
+			a.recordLoginFailure(clientKey)
 			writeJSON(w, 401, map[string]any{"detail": "用户名或密码错误"})
 			return
 		}
-		writeJSON(w, 200, map[string]any{"token": a.signToken(username, a.state.Auth.Level), "username": username})
+		a.clearLoginFailures(clientKey)
+		writeJSON(w, 200, map[string]any{"token": a.signToken(username, level), "username": username})
 	})
 	mux.HandleFunc("POST /api/v1/login/access-token", func(w http.ResponseWriter, r *http.Request) {
 		if a.nodeOnlyMode() {
 			writeJSON(w, 403, map[string]any{"detail": "远程节点已禁用网页登录", "success": false, "message": "远程节点已禁用网页登录，请通过 API Token 访问"})
+			return
+		}
+		clientKey := loginClientKey(r)
+		if a.loginRateLimited(clientKey) {
+			writeJSON(w, 429, map[string]any{"detail": "登录尝试过于频繁，请稍后再试", "success": false, "message": "登录尝试过于频繁，请稍后再试"})
 			return
 		}
 		// The browser sends a multipart FormData login; API clients may send
@@ -53,9 +138,11 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 		wantUser, level := a.state.Auth.Username, a.state.Auth.Level
 		a.mu.RUnlock()
 		if username == "" || password == "" || username != wantUser || !a.checkPassword(password) {
+			a.recordLoginFailure(clientKey)
 			writeJSON(w, 401, map[string]any{"detail": "用户名或密码错误"})
 			return
 		}
+		a.clearLoginFailures(clientKey)
 		writeJSON(w, 200, map[string]any{"access_token": a.signToken(username, level), "token_type": "bearer", "username": username})
 	})
 	mux.HandleFunc("GET /api/v1/system/theme", func(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +159,7 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/v1/system/settings/page_settings", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.RLock()
-		v := a.state.Settings["page_settings"]
+		v := cloneAny(a.state.Settings["page_settings"])
 		a.mu.RUnlock()
 		writeJSON(w, 200, v)
 	})
@@ -90,24 +177,24 @@ func (a *App) registerPublic(mux *http.ServeMux) {
 
 func (a *App) handleLocalIcon(w http.ResponseWriter, r *http.Request) {
 	name := filepath.Base(r.PathValue("name"))
-	if name == "list" {
+	if name == "" || name == "." || name == ".." || name == "list" {
 		http.NotFound(w, r)
 		return
 	}
 	p := filepath.Join(a.iconsDir, name)
-	if _, err := os.Stat(p); err != nil && filepath.Ext(name) == "" {
+	if st, err := os.Stat(p); (err != nil || st.IsDir()) && filepath.Ext(name) == "" {
 		if entries, e := os.ReadDir(a.iconsDir); e == nil {
 			for _, ent := range entries {
-				if strings.TrimSuffix(ent.Name(), filepath.Ext(ent.Name())) == name {
+				if !ent.IsDir() && strings.TrimSuffix(ent.Name(), filepath.Ext(ent.Name())) == name {
 					p = filepath.Join(a.iconsDir, ent.Name())
 					break
 				}
 			}
 		}
 	}
-	if _, err := os.Stat(p); err != nil {
+	if st, err := os.Stat(p); err != nil || st.IsDir() {
 		p = filepath.Join(a.iconsDir, "default.svg")
-		if _, err := os.Stat(p); err != nil {
+		if st, err := os.Stat(p); err != nil || st.IsDir() {
 			http.NotFound(w, r)
 			return
 		}
@@ -118,22 +205,22 @@ func (a *App) handleLocalIcon(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleLocalBackground(w http.ResponseWriter, r *http.Request) {
 	name := filepath.Base(r.PathValue("name"))
-	if name == "list" {
+	if name == "" || name == "." || name == ".." || name == "list" {
 		http.NotFound(w, r)
 		return
 	}
 	p := filepath.Join(a.backgroundsDir, name)
-	if _, err := os.Stat(p); err != nil && filepath.Ext(name) == "" {
+	if st, err := os.Stat(p); (err != nil || st.IsDir()) && filepath.Ext(name) == "" {
 		if entries, e := os.ReadDir(a.backgroundsDir); e == nil {
 			for _, ent := range entries {
-				if strings.TrimSuffix(ent.Name(), filepath.Ext(ent.Name())) == name {
+				if !ent.IsDir() && strings.TrimSuffix(ent.Name(), filepath.Ext(ent.Name())) == name {
 					p = filepath.Join(a.backgroundsDir, ent.Name())
 					break
 				}
 			}
 		}
 	}
-	if _, err := os.Stat(p); err != nil {
+	if st, err := os.Stat(p); err != nil || st.IsDir() {
 		http.NotFound(w, r)
 		return
 	}
@@ -158,24 +245,25 @@ func (a *App) registerCore(mux *http.ServeMux) {
 		b := readBodyMap(r)
 		newUsername := firstNonEmpty(stringValue(b["username"]), stringValue(b["new_username"]))
 		newPassword := firstNonEmpty(stringValue(b["password"]), stringValue(b["new_password"]))
-		a.mu.Lock()
-		if newUsername != "" {
-			a.state.Auth.Username = strings.TrimSpace(newUsername)
-		}
-		_ = a.saveLocked()
-		a.mu.Unlock()
+		var newHash string
 		if newPassword != "" {
 			if len(newPassword) < 6 {
 				writeFail(w, 400, "密码长度至少为 6 位")
 				return
 			}
-			a.setPassword(newPassword)
+			newHash = hashPassword(newPassword)
 		}
-		a.log("INFO", "用户信息已更新")
-		_ = a.save()
-		a.mu.RLock()
+		a.mu.Lock()
+		if strings.TrimSpace(newUsername) != "" {
+			a.state.Auth.Username = strings.TrimSpace(newUsername)
+		}
+		if newHash != "" {
+			a.state.Auth.PasswordHash = newHash
+		}
+		_ = a.saveLocked()
 		u := a.state.Auth.Username
-		a.mu.RUnlock()
+		a.mu.Unlock()
+		a.log("INFO", "用户信息已更新")
 		writeOK(w, map[string]any{"username": u}, "用户信息更新成功")
 	})
 	mux.HandleFunc("GET /api/v1/user/avatar", func(w http.ResponseWriter, r *http.Request) {
@@ -422,6 +510,8 @@ func (a *App) registerCore(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/dashboard/navigation", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = a.syncContainers(r.Context())
 		includeHidden := queryBool(r, "include_hidden", false)
+		cards := []any{}
+		a.mu.RLock()
 		groups := a.sortedGroups(includeHidden)
 		hiddenGroups := map[int]bool{}
 		for _, g := range groups {
@@ -429,8 +519,6 @@ func (a *App) registerCore(mux *http.ServeMux) {
 				hiddenGroups[g.ID] = true
 			}
 		}
-		cards := []any{}
-		a.mu.RLock()
 		for i := range a.state.Containers {
 			c := a.state.Containers[i]
 			if !includeHidden && !c.ShowOnHomepage {
@@ -660,6 +748,7 @@ func (a *App) registerCore(mux *http.ServeMux) {
 		if v == nil {
 			v = a.state.Settings["search_engines"]
 		}
+		v = cloneAny(v)
 		a.mu.RUnlock()
 		writeJSON(w, 200, v)
 	})
@@ -670,13 +759,13 @@ func (a *App) registerCore(mux *http.ServeMux) {
 			cur := mapValue(a.state.Settings["search_engines_settings"])
 			merged := map[string]any{}
 			for k, v := range cur {
-				merged[k] = v
+				merged[k] = cloneAny(v)
 			}
 			for k, v := range b {
-				merged[k] = v
+				merged[k] = cloneAny(v)
 			}
 			a.state.Settings["search_engines_settings"] = merged
-			a.state.Settings["search_engines"] = merged
+			a.state.Settings["search_engines"] = cloneAny(merged)
 			_ = a.saveLocked()
 			a.mu.Unlock()
 			writeJSON(w, 200, map[string]any{"message": "更新成功", "success": true})
@@ -685,7 +774,7 @@ func (a *App) registerCore(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/settings/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		a.mu.RLock()
-		v := a.state.Settings[name]
+		v := cloneAny(a.state.Settings[name])
 		a.mu.RUnlock()
 		if v == nil {
 			v = map[string]any{}
@@ -695,7 +784,7 @@ func (a *App) registerCore(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/config/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		a.mu.RLock()
-		v := a.state.Configs[name]
+		v := cloneAny(a.state.Configs[name])
 		a.mu.RUnlock()
 		if v == nil {
 			v = map[string]any{}
@@ -722,14 +811,17 @@ func (a *App) registerCore(mux *http.ServeMux) {
 			}
 			a.state.Settings[name] = cur
 		default:
-			a.state.Settings[name] = settings
+			a.state.Settings[name] = cloneAny(settings)
 			if name == "network_detection" {
-				a.state.Configs["network_detection"] = deepCopyValue(settings)
+				a.state.Configs["network_detection"] = cloneAny(settings)
 			}
 			if name == "search_engines" {
-				a.state.Settings["search_engines_settings"] = settings
+				a.state.Settings["search_engines_settings"] = cloneAny(settings)
 			}
 			if name == "dashboard" {
+				if a.state.CurrentBackground == nil {
+					a.state.CurrentBackground = map[string]any{"desktop": nil, "mobile": nil}
+				}
 				if d := mapValue(settings); d != nil {
 					if v, ok := d["pc_background_name"]; ok {
 						a.state.CurrentBackground["desktop"] = v
@@ -758,9 +850,9 @@ func (a *App) registerCore(mux *http.ServeMux) {
 			return
 		}
 		a.mu.Lock()
-		a.state.Configs[name] = b["settings"]
+		a.state.Configs[name] = cloneAny(b["settings"])
 		if name == "network_detection" {
-			a.state.Settings["network_detection"] = b["settings"]
+			a.state.Settings["network_detection"] = cloneAny(b["settings"])
 		}
 		_ = a.saveLocked()
 		a.mu.Unlock()
@@ -926,6 +1018,12 @@ func (a *App) handlePing(w http.ResponseWriter, r *http.Request) {
 	if h, p, err := net.SplitHostPort(target); err == nil {
 		host, port = h, p
 	}
+	if port != "" {
+		if pn, err := strconv.Atoi(port); err != nil || pn < 1 || pn > 65535 {
+			writeJSON(w, 400, map[string]any{"success": false, "latency": "Invalid Port", "target": target})
+			return
+		}
+	}
 	try := func(p string) (bool, int) {
 		start := time.Now()
 		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, p), 1800*time.Millisecond)
@@ -964,11 +1062,15 @@ func (a *App) handleGeolocation(w http.ResponseWriter, r *http.Request) {
 	req, _ := http.NewRequestWithContext(r.Context(), "GET", "https://ipinfo.io/"+url.PathEscape(ip)+"/json", nil)
 	req.Header.Set("User-Agent", "DockWer/1.2")
 	resp, err := a.httpClient.Do(req)
-	if err != nil || resp.StatusCode != 200 {
+	if err != nil {
 		writeJSON(w, 200, map[string]any{"data": map[string]any{"status": "fail"}, "message": "", "success": false})
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		writeJSON(w, 200, map[string]any{"data": map[string]any{"status": "fail"}, "message": "", "success": false})
+		return
+	}
 	var j map[string]any
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&j)
 	if boolValue(j["bogon"], false) || stringValue(j["country"]) == "" {
@@ -983,27 +1085,78 @@ func (a *App) handleGeolocation(w http.ResponseWriter, r *http.Request) {
 
 // ---------------- Telegram / bot ----------------
 
+func splitTelegramMessage(text string, maxRunes int) []string {
+	runes := []rune(text)
+	if maxRunes <= 0 || len(runes) <= maxRunes {
+		return []string{text}
+	}
+	var chunks []string
+	lines := strings.Split(text, "\n")
+	var cur strings.Builder
+	curRunes := 0
+	flush := func() {
+		if cur.Len() > 0 {
+			chunks = append(chunks, strings.TrimRight(cur.String(), "\n"))
+			cur.Reset()
+			curRunes = 0
+		}
+	}
+	for _, line := range lines {
+		lr := len([]rune(line))
+		if lr > maxRunes {
+			flush()
+			rs := []rune(line)
+			for len(rs) > 0 {
+				n := maxRunes
+				if len(rs) < n {
+					n = len(rs)
+				}
+				chunks = append(chunks, string(rs[:n]))
+				rs = rs[n:]
+			}
+			continue
+		}
+		addLen := lr
+		if curRunes > 0 {
+			addLen++
+		}
+		if curRunes+addLen > maxRunes {
+			flush()
+		}
+		if curRunes > 0 {
+			cur.WriteByte('\n')
+			curRunes++
+		}
+		cur.WriteString(line)
+		curRunes += lr
+	}
+	flush()
+	return chunks
+}
+
 func (a *App) sendTelegram(ctx context.Context, token, chatID, text string) error {
 	if token == "" || chatID == "" {
 		return &HTTPError{Status: 400, Message: "请先填写 Bot Token 与 Chat ID"}
 	}
-	body, _ := json.Marshal(map[string]any{"chat_id": chatID, "text": text})
-	req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+url.PathEscape(token)+"/sendMessage", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		return &HTTPError{Status: 502, Message: "Telegram 测试失败: " + err.Error()}
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	var j map[string]any
-	_ = json.Unmarshal(raw, &j)
-	if resp.StatusCode >= 400 || (j != nil && j["ok"] == false) {
-		msg := stringValue(j["description"])
-		if msg == "" {
-			msg = fmt.Sprintf("HTTP %d", resp.StatusCode)
+	for _, chunk := range splitTelegramMessage(text, 4000) {
+		body, _ := json.Marshal(map[string]any{"chat_id": chatID, "text": chunk})
+		req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+url.PathEscape(token)+"/sendMessage", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := a.httpClient.Do(req)
+		if err != nil {
+			return &HTTPError{Status: 502, Message: "Telegram 测试失败: " + err.Error()}
 		}
-		return &HTTPError{Status: 400, Message: "Telegram 测试失败: " + msg}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		var j map[string]any
+		_ = json.Unmarshal(raw, &j)
+		if resp.StatusCode >= 400 || (j != nil && j["ok"] == false) {
+			msg := stringValue(j["description"])
+			if msg == "" {
+				msg = fmt.Sprintf("HTTP %d", resp.StatusCode)
+			}
+			return &HTTPError{Status: 400, Message: "Telegram 测试失败: " + msg}
+		}
 	}
 	return nil
 }
@@ -1012,10 +1165,13 @@ func (a *App) handleTelegramTest(w http.ResponseWriter, r *http.Request) {
 	b := readBodyMap(r)
 	a.mu.RLock()
 	tg := mapValue(mapValue(a.state.Settings["notify_config"])["telegram"])
+	savedToken := stringValue(tg["bot_token"])
+	savedChatID := stringValue(tg["chat_id"])
+	savedUserID := stringValue(tg["user_id"])
 	a.mu.RUnlock()
-	token := firstNonEmpty(stringValue(b["bot_token"]), stringValue(tg["bot_token"]))
-	chatID := firstNonEmpty(stringValue(b["chat_id"]), stringValue(tg["chat_id"]))
-	userID := firstNonEmpty(stringValue(b["user_id"]), stringValue(tg["user_id"]))
+	token := firstNonEmpty(stringValue(b["bot_token"]), savedToken)
+	chatID := firstNonEmpty(stringValue(b["chat_id"]), savedChatID)
+	userID := firstNonEmpty(stringValue(b["user_id"]), savedUserID)
 	if token == "" {
 		writeFail(w, 400, "请先填写 Bot Token")
 		return
@@ -1038,23 +1194,18 @@ func (a *App) handleRunUpdateNotification(w http.ResponseWriter, r *http.Request
 }
 
 func (a *App) handleRunAutoUpdate(w http.ResponseWriter, r *http.Request) {
-	a.checkImageUpdates(r.Context())
-	_, _ = a.syncContainers(r.Context())
-	a.mu.RLock()
-	ids := []string{}
-	for _, c := range a.state.Containers {
-		if c.HasUpdate {
-			ids = append(ids, c.ID)
-		}
+	targets, autoNotify, selectedCount := a.autoUpdateCandidates(r.Context())
+	if selectedCount == 0 {
+		writeOK(w, map[string]any{"updated": 0, "task_ids": []string{}}, "未选择自动更新容器")
+		return
 	}
-	a.mu.RUnlock()
 	taskIDs := []string{}
-	for _, id := range ids {
-		if task, err := a.startContainerUpdateTask(r.Context(), id, map[string]any{"pull_image": true}); err == nil {
+	for _, c := range targets {
+		if task, err := a.startContainerUpdateTask(r.Context(), c.ID, map[string]any{"pull_image": true, "remove_old": true, "notify": autoNotify}); err == nil {
 			taskIDs = append(taskIDs, task.ID)
 		}
 	}
-	writeOK(w, map[string]any{"updated": len(ids), "task_ids": taskIDs}, fmt.Sprintf("已提交 %d 个容器更新任务", len(ids)))
+	writeOK(w, map[string]any{"updated": len(taskIDs), "task_ids": taskIDs}, fmt.Sprintf("已提交 %d 个容器更新任务", len(taskIDs)))
 }
 
 // ---------------- assets ----------------
@@ -1200,6 +1351,10 @@ func (a *App) registerAssetRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("DELETE /api/v1/icons/local/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := filepath.Base(r.PathValue("name"))
+		if name == "" || name == "." || name == ".." {
+			writeFail(w, 400, "无效的图标名称")
+			return
+		}
 		if err := os.Remove(filepath.Join(a.iconsDir, name)); err != nil {
 			writeFail(w, 404, "图标不存在")
 			return
@@ -1215,6 +1370,10 @@ func (a *App) registerAssetRoutes(mux *http.ServeMux) {
 		deleted, failed := []string{}, []string{}
 		for _, n := range names {
 			n = filepath.Base(n)
+			if n == "" || n == "." || n == ".." {
+				failed = append(failed, n)
+				continue
+			}
 			if err := os.Remove(filepath.Join(a.iconsDir, n)); err == nil {
 				deleted = append(deleted, n)
 			} else {
@@ -1253,6 +1412,9 @@ func (a *App) registerAssetRoutes(mux *http.ServeMux) {
 			name = v
 		}
 		a.mu.Lock()
+		if a.state.CurrentBackground == nil {
+			a.state.CurrentBackground = map[string]any{"desktop": nil, "mobile": nil}
+		}
 		a.state.CurrentBackground[slot] = name
 		if d := mapValue(a.state.Settings["dashboard"]); d != nil {
 			if slot == "mobile" {
@@ -1271,6 +1433,16 @@ func (a *App) registerAssetRoutes(mux *http.ServeMux) {
 			writeFail(w, 400, "请选择背景文件")
 			return
 		}
+		hasBackgroundStem := func(stem string) bool {
+			if entries, e := os.ReadDir(a.backgroundsDir); e == nil {
+				for _, ent := range entries {
+					if !ent.IsDir() && strings.TrimSuffix(ent.Name(), filepath.Ext(ent.Name())) == stem {
+						return true
+					}
+				}
+			}
+			return false
+		}
 		uploaded := []string{}
 		for _, fh := range files {
 			ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(fh.Filename), "."))
@@ -1282,7 +1454,7 @@ func (a *App) registerAssetRoutes(mux *http.ServeMux) {
 			}
 			base := safeAssetBase(fh.Filename, "background")
 			name := base + "." + ext
-			if _, err := os.Stat(filepath.Join(a.backgroundsDir, name)); err == nil {
+			if _, err := os.Stat(filepath.Join(a.backgroundsDir, name)); err == nil || hasBackgroundStem(base) {
 				name = base + "-" + randomHex(2) + "." + ext
 			}
 			if saveUploadedFile(fh, filepath.Join(a.backgroundsDir, name)) == nil {
@@ -1297,12 +1469,16 @@ func (a *App) registerAssetRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("DELETE /api/v1/backgrounds/local/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := filepath.Base(r.PathValue("name"))
+		if name == "" || name == "." || name == ".." {
+			writeFail(w, 400, "无效的背景名称")
+			return
+		}
 		p := filepath.Join(a.backgroundsDir, name)
-		if _, err := os.Stat(p); err != nil && filepath.Ext(name) == "" {
+		if st, err := os.Stat(p); (err != nil || st.IsDir()) && filepath.Ext(name) == "" {
 			found := ""
 			if entries, e := os.ReadDir(a.backgroundsDir); e == nil {
 				for _, ent := range entries {
-					if strings.TrimSuffix(ent.Name(), filepath.Ext(ent.Name())) == name {
+					if !ent.IsDir() && strings.TrimSuffix(ent.Name(), filepath.Ext(ent.Name())) == name {
 						found = filepath.Join(a.backgroundsDir, ent.Name())
 						break
 					}
@@ -1358,7 +1534,7 @@ func addDirToZip(zw *zip.Writer, dir, prefix string) {
 		return
 	}
 	for _, ent := range entries {
-		if ent.IsDir() {
+		if ent.IsDir() || strings.HasSuffix(ent.Name(), ".tmp") {
 			continue
 		}
 		p := filepath.Join(dir, ent.Name())
@@ -1372,23 +1548,22 @@ func addDirToZip(zw *zip.Writer, dir, prefix string) {
 }
 
 func (a *App) handleBackup(w http.ResponseWriter, r *http.Request) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
 	a.mu.RLock()
-	stateJSON, _ := json.MarshalIndent(a.state, "", "  ")
+	stateJSON, _ := a.marshalStateLocked()
 	a.mu.RUnlock()
+	stamp := time.Now().Format("20060102150405")
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="dockwer_backup_%s.zip"`, stamp))
+	w.WriteHeader(200)
+	zw := zip.NewWriter(w)
 	if f, err := zw.Create("state.json"); err == nil {
 		_, _ = f.Write(stateJSON)
 	}
 	addDirToZip(zw, a.iconsDir, "icons/")
 	addDirToZip(zw, a.backgroundsDir, "backgrounds/")
+	addDirToZip(zw, a.uploadsDir, "uploads/")
 	addDirToZip(zw, filepath.Join(a.dataDir, "logs"), "logs/")
 	_ = zw.Close()
-	stamp := time.Now().Format("20060102150405")
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="dockwer_backup_%s.zip"`, stamp))
-	w.WriteHeader(200)
-	_, _ = w.Write(buf.Bytes())
 }
 
 func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
@@ -1428,23 +1603,25 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	secret := a.state.JWTSecret
 	restored.JWTSecret = secret
-	restored.Runtime = "real"
-	if restored.ComposeIcons == nil {
-		restored.ComposeIcons = map[string]IconSetting{}
-	}
-	a.state = restored
-	if a.state.Settings == nil {
-		a.state.Settings = defaultSettings()
-	}
+	a.normalizeState(restored)
+	a.logMu.Lock()
+	*a.state = *restored
+	a.logMu.Unlock()
 	_ = a.saveLocked()
 	a.mu.Unlock()
 	for _, f := range zr.File {
-		n := strings.ReplaceAll(f.Name, "\\", "/")
-		if strings.Contains(n, "..") || strings.HasPrefix(n, "/") {
+		if f.FileInfo().IsDir() {
 			continue
 		}
-		if strings.HasPrefix(n, "icons/") || strings.HasPrefix(n, "backgrounds/") {
+		n := strings.ReplaceAll(f.Name, "\\", "/")
+		if n == "" || strings.HasPrefix(n, "/") || strings.Contains(n, "..") {
+			continue
+		}
+		if strings.HasPrefix(n, "icons/") || strings.HasPrefix(n, "backgrounds/") || strings.HasPrefix(n, "uploads/") {
 			dst := filepath.Join(a.dataDir, filepath.FromSlash(n))
+			if !isSubpathOrSame(a.dataDir, dst) {
+				continue
+			}
 			_ = os.MkdirAll(filepath.Dir(dst), 0o755)
 			if rc, e := f.Open(); e == nil {
 				if out, e := os.Create(dst); e == nil {

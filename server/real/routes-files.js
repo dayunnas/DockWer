@@ -9,13 +9,13 @@ function extOf(name = '') { return path.extname(name).slice(1).toLowerCase(); }
 function truthy(v) { return ['true', '1', 'yes', 'on'].includes(String(v).toLowerCase()); }
 function apiPath(p) { return String(p).replace(/\\/g, '/'); }
 function decodePath(v) {
-  let s = String(v || '');
-  if (/%[0-9a-fA-F]{2}/.test(s)) { try { s = decodeURIComponent(s); } catch {} }
-  return s;
+  return String(v || '');
 }
 function safeRelZip(rel) {
-  const norm = path.posix.normalize('/' + String(rel || '').replace(/\\/g, '/')).replace(/^\/+/, '');
-  if (!norm || norm === '.' || norm.startsWith('..')) return null;
+  const cleaned = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!cleaned || /^[a-zA-Z]:/.test(cleaned)) return null;
+  const norm = path.posix.normalize(cleaned);
+  if (!norm || norm === '.' || norm === '..' || norm.startsWith('../')) return null;
   return norm;
 }
 
@@ -252,17 +252,30 @@ export function registerRealFileRoutes(router, ctx) {
     let target = resolvePath(req.body?.target_path);
     const op = String(req.body?.operation || 'copy').toLowerCase();
     if (!fs.existsSync(src)) return fail(res, 404, '源路径不存在');
-    if (fs.existsSync(target) && fs.statSync(target).isDirectory()) target = path.join(target, path.basename(src));
-    else if (String(req.body?.target_path || '').endsWith('/') || String(req.body?.target_path || '').endsWith('\\')) {
-      fs.mkdirSync(target, { recursive: true });
+    const srcStat = fs.statSync(src);
+    const rawTarget = String(req.body?.target_path || '');
+    const isDirTarget = (fs.existsSync(target) && fs.statSync(target).isDirectory()) || rawTarget.endsWith('/') || rawTarget.endsWith('\\');
+    const destDir = isDirTarget ? target : path.dirname(target);
+    if (isDirTarget) {
       target = path.join(target, path.basename(src));
+    }
+    if (srcStat.isDirectory()) {
+      const rel = path.relative(src, destDir);
+      if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
+        return fail(res, 400, '不能将文件夹粘贴到自身或其子目录中');
+      }
+    }
+    if (isDirTarget && !fs.existsSync(destDir)) {
+      fs.mkdirSync(destDir, { recursive: true });
     }
     if (target === src) {
       if (op === 'cut' || op === 'move') return fail(res, 400, '源路径和目标路径相同');
+    }
+    if (fs.existsSync(target)) {
+      if (op === 'cut' || op === 'move') return fail(res, 409, '目标路径已存在');
       // Copying into the same directory behaves like a file manager: pick a
       // non-conflicting sibling name instead of overwriting the source.
-      const dir = path.dirname(target);
-      target = path.join(dir, uniqueName(fs.readdirSync(dir), path.basename(src)));
+      target = path.join(destDir, uniqueName(fs.readdirSync(destDir), path.basename(target)));
     }
     fs.mkdirSync(path.dirname(target), { recursive: true });
     if (op === 'cut' || op === 'move') {

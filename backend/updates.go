@@ -8,10 +8,30 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
+
+var bearerParamRe = regexp.MustCompile(`([a-zA-Z0-9_]+)=(?:"([^"]*)"|([^,\s]+))`)
+
+func parseBearerChallenge(header string) map[string]string {
+	params := map[string]string{}
+	rest := strings.TrimSpace(header)
+	if len(rest) < 7 || !strings.EqualFold(rest[:7], "bearer ") {
+		return params
+	}
+	for _, m := range bearerParamRe.FindAllStringSubmatch(rest[7:], -1) {
+		key := strings.ToLower(m[1])
+		val := m[2]
+		if val == "" {
+			val = m[3]
+		}
+		params[key] = val
+	}
+	return params
+}
 
 func splitImageRef(ref string) (registry, repo, tag string) {
 	ref = strings.TrimSpace(ref)
@@ -36,6 +56,9 @@ func splitImageRef(ref string) (registry, repo, tag string) {
 	if registry == "docker.io" || registry == "index.docker.io" {
 		registry = "registry-1.docker.io"
 	}
+	if registry == "registry-1.docker.io" && !strings.Contains(rest, "/") {
+		rest = "library/" + rest
+	}
 	repo = rest
 	tag = "latest"
 	lastSlash := strings.LastIndex(rest, "/")
@@ -55,78 +78,101 @@ func (a *App) registryManifestDigest(ctx context.Context, ref string) (string, e
 	if registry == "" || repo == "" {
 		return "", fmt.Errorf("unsupported image ref")
 	}
-	manifestURL := fmt.Sprintf("https://%s/v2/%s/manifests/%s", registry, repo, url.PathEscape(tag))
 	accept := "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json"
-	doHead := func(token string) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, "GET", manifestURL, nil)
+	tryScheme := func(scheme string) (string, error) {
+		manifestURL := fmt.Sprintf("%s://%s/v2/%s/manifests/%s", scheme, registry, repo, url.PathEscape(tag))
+		doReq := func(method, token string) (*http.Response, error) {
+			req, err := http.NewRequestWithContext(ctx, method, manifestURL, nil)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Accept", accept)
+			req.Header.Set("User-Agent", "DockWer/1.5")
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			return a.httpClient.Do(req)
+		}
+		token := ""
+		resp, err := doReq(http.MethodHead, "")
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-		req.Header.Set("Accept", accept)
-		req.Header.Set("User-Agent", "DockWer/1.5")
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		return a.httpClient.Do(req)
-	}
-	resp, err := doHead("")
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode == 401 {
-		www := resp.Header.Get("WWW-Authenticate")
-		_ = resp.Body.Close()
-		if !strings.HasPrefix(strings.ToLower(www), "bearer ") {
-			return "", fmt.Errorf("registry auth unsupported")
-		}
-		params := map[string]string{}
-		for _, part := range strings.Split(www[len("Bearer "):], ",") {
-			kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
-			if len(kv) == 2 {
-				params[kv[0]] = strings.Trim(kv[1], `"`)
+		if resp.StatusCode == http.StatusUnauthorized {
+			www := resp.Header.Get("WWW-Authenticate")
+			_ = resp.Body.Close()
+			params := parseBearerChallenge(www)
+			realm := params["realm"]
+			if realm == "" {
+				return "", fmt.Errorf("registry auth missing or unsupported")
+			}
+			tu, perr := url.Parse(realm)
+			if perr != nil || tu == nil || (tu.Scheme != "http" && tu.Scheme != "https") || tu.Host == "" {
+				return "", fmt.Errorf("registry auth invalid realm")
+			}
+			q := tu.Query()
+			if params["service"] != "" {
+				q.Set("service", params["service"])
+			}
+			scope := params["scope"]
+			if scope == "" {
+				scope = "repository:" + repo + ":pull"
+			}
+			q.Set("scope", scope)
+			tu.RawQuery = q.Encode()
+			treq, rerr := http.NewRequestWithContext(ctx, http.MethodGet, tu.String(), nil)
+			if rerr != nil {
+				return "", rerr
+			}
+			tresp, terr := a.httpClient.Do(treq)
+			if terr != nil {
+				return "", terr
+			}
+			var tj map[string]any
+			_ = json.NewDecoder(io.LimitReader(tresp.Body, 1<<20)).Decode(&tj)
+			_ = tresp.Body.Close()
+			token = firstNonEmpty(stringValue(tj["token"]), stringValue(tj["access_token"]))
+			if token == "" {
+				return "", fmt.Errorf("registry token empty")
+			}
+			resp, err = doReq(http.MethodHead, token)
+			if err != nil {
+				return "", err
 			}
 		}
-		realm := params["realm"]
-		if realm == "" {
-			return "", fmt.Errorf("registry auth missing realm")
+		digest := ""
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			digest = resp.Header.Get("Docker-Content-Digest")
 		}
-		tu, _ := url.Parse(realm)
-		q := tu.Query()
-		if params["service"] != "" {
-			q.Set("service", params["service"])
+		status := resp.StatusCode
+		_ = resp.Body.Close()
+		if status == http.StatusMethodNotAllowed || (status >= 200 && status < 300 && digest == "") {
+			gresp, gerr := doReq(http.MethodGet, token)
+			if gerr != nil {
+				return "", gerr
+			}
+			defer gresp.Body.Close()
+			if gresp.StatusCode < 200 || gresp.StatusCode >= 300 {
+				return "", fmt.Errorf("registry manifest HTTP %d", gresp.StatusCode)
+			}
+			digest = gresp.Header.Get("Docker-Content-Digest")
+			if digest == "" {
+				return "", fmt.Errorf("registry missing digest")
+			}
+			return digest, nil
 		}
-		scope := params["scope"]
-		if scope == "" {
-			scope = "repository:" + repo + ":pull"
+		if status < 200 || status >= 300 {
+			return "", fmt.Errorf("registry manifest HTTP %d", status)
 		}
-		q.Set("scope", scope)
-		tu.RawQuery = q.Encode()
-		treq, _ := http.NewRequestWithContext(ctx, "GET", tu.String(), nil)
-		tresp, err := a.httpClient.Do(treq)
-		if err != nil {
-			return "", err
-		}
-		var tj map[string]any
-		_ = json.NewDecoder(io.LimitReader(tresp.Body, 1<<20)).Decode(&tj)
-		_ = tresp.Body.Close()
-		token := firstNonEmpty(stringValue(tj["token"]), stringValue(tj["access_token"]))
-		if token == "" {
-			return "", fmt.Errorf("registry token empty")
-		}
-		resp, err = doHead(token)
-		if err != nil {
-			return "", err
+		return digest, nil
+	}
+	digest, err := tryScheme("https")
+	if err != nil && (strings.HasPrefix(registry, "localhost") || strings.HasPrefix(registry, "127.0.0.1") || strings.Contains(err.Error(), "HTTP response to HTTPS client")) {
+		if d2, err2 := tryScheme("http"); err2 == nil {
+			return d2, nil
 		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("registry manifest HTTP %d", resp.StatusCode)
-	}
-	digest := resp.Header.Get("Docker-Content-Digest")
-	if digest == "" {
-		return "", fmt.Errorf("registry missing digest")
-	}
-	return digest, nil
+	return digest, err
 }
 
 func digestFromRepoDigest(s string) string {
@@ -160,6 +206,31 @@ func resolveTelegramChatID(botToken, chatID, userID string) string {
 // manifest digest reported by `docker manifest inspect --verbose`.
 var imageUpdateCheckMu sync.Mutex
 
+func parseSkipContainers(v any) map[string]bool {
+	out := map[string]bool{}
+	switch raw := v.(type) {
+	case string:
+		for _, part := range strings.FieldsFunc(raw, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' || r == ';' }) {
+			if name := strings.TrimPrefix(strings.TrimSpace(part), "/"); name != "" {
+				out[name] = true
+			}
+		}
+	case []any:
+		for _, item := range raw {
+			if name := strings.TrimPrefix(strings.TrimSpace(stringValue(item)), "/"); name != "" {
+				out[name] = true
+			}
+		}
+	case []string:
+		for _, item := range raw {
+			if name := strings.TrimPrefix(strings.TrimSpace(item), "/"); name != "" {
+				out[name] = true
+			}
+		}
+	}
+	return out
+}
+
 func (a *App) checkImageUpdates(ctx context.Context) {
 	imageUpdateCheckMu.Lock()
 	defer imageUpdateCheckMu.Unlock()
@@ -167,18 +238,18 @@ func (a *App) checkImageUpdates(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	a.mu.RLock()
+	upgrades := map[string]bool{}
+	for k, v := range a.state.ImageUpgrades {
+		upgrades[k] = v
+	}
+	skipSet := parseSkipContainers(mapValue(a.state.Settings["docker_settings"])["skip_update_check_containers"])
+	a.mu.RUnlock()
 	refs := map[string]bool{}
 	for _, c := range rawList {
-		if c.Image != "" {
+		if c.Image != "" && !skipSet[rawContainerName(c)] {
 			refs[c.Image] = true
 		}
-	}
-	a.mu.RLock()
-	base := a.state.ImageUpgrades
-	a.mu.RUnlock()
-	upgrades := map[string]bool{}
-	for k, v := range base {
-		upgrades[k] = v
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -219,6 +290,10 @@ func (a *App) checkImageUpdates(ctx context.Context) {
 	a.mu.Lock()
 	a.state.ImageUpgrades = upgrades
 	for i := range a.state.Containers {
+		if skipSet[a.state.Containers[i].Name] {
+			a.state.Containers[i].HasUpdate = false
+			continue
+		}
 		if v, ok := upgrades[a.state.Containers[i].Image]; ok {
 			a.state.Containers[i].HasUpdate = v
 		}
@@ -231,10 +306,39 @@ func (a *App) startImageUpdateLoop() {
 	go func() {
 		time.Sleep(20 * time.Second)
 		a.checkImageUpdates(context.Background())
-		ticker := time.NewTicker(time.Hour)
+		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
-		for range ticker.C {
-			a.checkImageUpdates(context.Background())
+		lastCronExpr := ""
+		var spec *cronSpec
+		var specErr error
+		lastMinuteKey := ""
+		lastRun := time.Now()
+		for now := range ticker.C {
+			a.mu.RLock()
+			expr := strings.TrimSpace(stringValue(mapValue(a.state.Settings["docker_settings"])["update_check_cron"]))
+			a.mu.RUnlock()
+			if expr != "" {
+				if expr != lastCronExpr {
+					lastCronExpr = expr
+					spec, specErr = parseCron(expr)
+					if specErr != nil {
+						a.log("WARN", "镜像更新检查 Cron 无效，将回退到每小时检查: "+specErr.Error())
+					}
+				}
+				if specErr == nil && spec != nil {
+					minuteKey := now.Format("2006-01-02 15:04")
+					if spec.matches(now) && minuteKey != lastMinuteKey {
+						lastMinuteKey = minuteKey
+						lastRun = now
+						a.checkImageUpdates(context.Background())
+					}
+					continue
+				}
+			}
+			if now.Sub(lastRun) >= time.Hour {
+				lastRun = now
+				a.checkImageUpdates(context.Background())
+			}
 		}
 	}()
 }
@@ -268,8 +372,10 @@ func (a *App) sendWeChat(ctx context.Context, cfg map[string]any, text string) e
 		}
 		a.mu.Lock()
 		nc := mapValue(a.state.Settings["notify_config"])
-		if wc := mapValue(nc["wechat"]); wc != nil {
-			wc["access_token"] = token
+		if nc != nil {
+			if wc := mapValue(nc["wechat"]); wc != nil {
+				wc["access_token"] = token
+			}
 		}
 		_ = a.saveLocked()
 		a.mu.Unlock()
@@ -317,17 +423,11 @@ func (a *App) sendWeChat(ctx context.Context, cfg map[string]any, text string) e
 }
 
 func (a *App) notifyTelegram(text string) {
-	a.mu.RLock()
-	tg := mapValue(mapValue(a.state.Settings["notify_config"])["telegram"])
-	a.mu.RUnlock()
-	if tg == nil || !boolValue(tg["switch"], false) {
+	token, chatID, userID, enabled := a.telegramConfig()
+	if !enabled || token == "" {
 		return
 	}
-	token := stringValue(tg["bot_token"])
-	if token == "" {
-		return
-	}
-	chat := resolveTelegramChatID(token, stringValue(tg["chat_id"]), stringValue(tg["user_id"]))
+	chat := resolveTelegramChatID(token, chatID, userID)
 	if chat == "" {
 		return
 	}

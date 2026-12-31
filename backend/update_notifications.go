@@ -5,7 +5,13 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+)
+
+var (
+	scheduledNotifyMu sync.Mutex
+	scheduledAutoMu   sync.Mutex
 )
 
 type cronSpec struct {
@@ -144,11 +150,16 @@ func (a *App) startDockerBotScheduler() {
 				if notifyErr == nil && notifySpec != nil && notifySpec.matches(now) && minuteKey != lastNotifyKey {
 					lastNotifyKey = minuteKey
 					a.log("INFO", "Docker Bot 定时更新通知触发: "+notifyExpr)
-					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-					res := a.runUpdateNotification(ctx, true, false)
-					cancel()
-					if res.NotifyError != "" {
-						a.log("WARN", "Docker Bot 定时更新通知: "+res.NotifyError)
+					if scheduledNotifyMu.TryLock() {
+						go func() {
+							defer scheduledNotifyMu.Unlock()
+							ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+							defer cancel()
+							res := a.runUpdateNotification(ctx, true, false)
+							if res.NotifyError != "" {
+								a.log("WARN", "Docker Bot 定时更新通知: "+res.NotifyError)
+							}
+						}()
 					}
 				}
 			}
@@ -164,16 +175,21 @@ func (a *App) startDockerBotScheduler() {
 				if autoErr == nil && autoSpec != nil && autoSpec.matches(now) && minuteKey != lastAutoKey {
 					lastAutoKey = minuteKey
 					a.log("INFO", "Docker Bot 自动更新任务触发: "+autoExpr)
-					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-					a.runScheduledAutoUpdate(ctx)
-					cancel()
+					if scheduledAutoMu.TryLock() {
+						go func() {
+							defer scheduledAutoMu.Unlock()
+							ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+							defer cancel()
+							a.runScheduledAutoUpdate(ctx)
+						}()
+					}
 				}
 			}
 		}
 	}()
 }
 
-func (a *App) runScheduledAutoUpdate(ctx context.Context) {
+func (a *App) autoUpdateCandidates(ctx context.Context) ([]ContainerCard, bool, int) {
 	a.checkImageUpdates(ctx)
 	_, _ = a.syncContainers(ctx)
 	a.mu.RLock()
@@ -182,7 +198,9 @@ func (a *App) runScheduledAutoUpdate(ctx context.Context) {
 	autoNotify := true
 	if db != nil {
 		for _, n := range stringSlice(db["auto_update_containers"]) {
-			selected[strings.TrimSpace(n)] = true
+			if trimmed := strings.TrimSpace(n); trimmed != "" {
+				selected[trimmed] = true
+			}
 		}
 		autoNotify = boolValue(db["auto_update_notify"], true)
 	}
@@ -190,13 +208,39 @@ func (a *App) runScheduledAutoUpdate(ctx context.Context) {
 	copy(cards, a.state.Containers)
 	a.mu.RUnlock()
 	if len(selected) == 0 {
+		return nil, autoNotify, 0
+	}
+	rawTargets := selectUpdateCards(cards, selected, true)
+	targets := make([]ContainerCard, 0, len(rawTargets))
+	for _, c := range rawTargets {
+		if !a.isSelfCard(c) {
+			targets = append(targets, c)
+		}
+	}
+	return targets, autoNotify, len(selected)
+}
+
+func (a *App) runScheduledAutoUpdate(ctx context.Context) {
+	targets, autoNotify, selectedCount := a.autoUpdateCandidates(ctx)
+	if selectedCount == 0 {
 		a.log("INFO", "Docker Bot 自动更新跳过: 未选择自动更新容器")
 		return
 	}
-	targets := selectUpdateCards(cards, selected, true)
 	if len(targets) == 0 {
 		a.log("INFO", "Docker Bot 自动更新检查: 选中的容器没有可用更新")
 		return
+	}
+	a.mu.RLock()
+	db := mapValue(a.state.Settings["docker_bot_settings"])
+	intervalSec := int(numberValue(db["auto_update_progress_interval"]))
+	maxPolls := int(numberValue(db["auto_update_max_polling_count"]))
+	progressReport := boolValue(db["auto_update_progress_report"], false)
+	a.mu.RUnlock()
+	if intervalSec <= 0 {
+		intervalSec = 3
+	}
+	if maxPolls <= 0 {
+		maxPolls = 20
 	}
 	names := make([]string, 0, len(targets))
 	for _, c := range targets {
@@ -213,11 +257,19 @@ func (a *App) runScheduledAutoUpdate(ctx context.Context) {
 			a.log("WARN", fmt.Sprintf("Docker Bot 自动更新提交失败 %s: %s", name, err.Error()))
 			continue
 		}
-		for {
-			time.Sleep(2 * time.Second)
+		for poll := 0; poll < maxPolls*5; poll++ {
+			select {
+			case <-ctx.Done():
+				cancel()
+				return
+			case <-time.After(time.Duration(intervalSec) * time.Second):
+			}
 			pub, ok := a.tasks.Public(task.ID)
 			if !ok {
 				break
+			}
+			if progressReport && poll > 0 && poll%maxPolls == 0 {
+				a.log("INFO", fmt.Sprintf("Docker Bot 自动更新进行中 %s (%v%%)", name, pub["progress"]))
 			}
 			if done, _ := pub["is_done"].(bool); done {
 				if stringValue(pub["status"]) == "failed" {
@@ -274,8 +326,8 @@ func (a *App) runUpdateNotification(ctx context.Context, respectSelection, manua
 		prevNotified[k] = v
 	}
 	nc := mapValue(a.state.Settings["notify_config"])
-	tg := mapValue(nc["telegram"])
-	wc := mapValue(nc["wechat"])
+	tg := cloneMap(mapValue(nc["telegram"]))
+	wc := cloneMap(mapValue(nc["wechat"]))
 	a.mu.RUnlock()
 
 	if respectSelection && len(selected) == 0 {

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const dockWerVersion = "1.7.6"
+const dockWerVersion = "1.7.7"
 
 func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) {
 	if a.nodeOnlyMode() {
@@ -89,8 +89,13 @@ func (a *App) buildHandler() http.Handler {
 	root.HandleFunc("/", a.serveStatic)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		if origin := r.Header.Get("Origin"); origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+		} else {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
 		w.Header().Set("Access-Control-Allow-Headers", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "*")
 		w.Header().Set("Access-Control-Expose-Headers", "*")

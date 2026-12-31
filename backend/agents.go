@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,8 +9,17 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
+
+var sharedAgentTransport = &http.Transport{
+	MaxIdleConns:        64,
+	MaxIdleConnsPerHost: 16,
+	IdleConnTimeout:     90 * time.Second,
+}
+
+var sharedAgentClient = &http.Client{Transport: sharedAgentTransport}
 
 func (a *App) remoteAgentRequest(ctx context.Context, agent *Agent, method, path string, body []byte, timeout time.Duration) (int, []byte, error) {
 	if timeout > 0 {
@@ -25,7 +33,7 @@ func (a *App) remoteAgentRequest(ctx context.Context, agent *Agent, method, path
 	}
 	var rdr io.Reader
 	if body != nil {
-		rdr = bytes.NewReader(body)
+		rdr = strings.NewReader(string(body))
 	}
 	req, err := http.NewRequestWithContext(ctx, method, base+path, rdr)
 	if err != nil {
@@ -36,8 +44,7 @@ func (a *App) remoteAgentRequest(ctx context.Context, agent *Agent, method, path
 	}
 	req.Header.Set("Authorization", "Bearer "+agent.Token)
 	req.Header.Set("X-API-Token", agent.Token)
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Do(req)
+	resp, err := sharedAgentClient.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -516,11 +523,16 @@ func (a *App) registerAgents(mux *http.ServeMux) {
 		start, end := parseAgentRange(r.URL.Query().Get("start_date"), r.URL.Query().Get("end_date"))
 		a.mu.RLock()
 		days := a.state.AgentDailyTraffic[id]
-		upload, download := []map[string]any{}, []map[string]any{}
-		for d, v := range days {
-			if d < start || d > end {
-				continue
+		keys := make([]string, 0, len(days))
+		for d := range days {
+			if d >= start && d <= end {
+				keys = append(keys, d)
 			}
+		}
+		sort.Strings(keys)
+		upload, download := []map[string]any{}, []map[string]any{}
+		for _, d := range keys {
+			v := days[d]
 			upload = append(upload, map[string]any{"date": d, "gb": float64(v.UploadBytes) / (1024 * 1024 * 1024)})
 			download = append(download, map[string]any{"date": d, "gb": float64(v.DownloadBytes) / (1024 * 1024 * 1024)})
 		}
@@ -552,25 +564,50 @@ func (a *App) collectAgentTraffic() {
 	a.mu.RUnlock()
 	now := time.Now()
 	today := now.Format("2006-01-02")
-	for i := range agents {
-		ag := agents[i]
+	cutoff := now.AddDate(0, 0, -90).Format("2006-01-02")
+	type sample struct {
+		id   string
+		up   uint64
+		down uint64
+	}
+	var results []sample
+	var rmu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8)
+	for _, ag := range agents {
 		if !ag.Enabled {
 			continue
 		}
-		p := a.probeAgent(&ag, 3*time.Second)
-		if !p.Online || !p.Authenticated || p.Stats == nil {
-			continue
+		ag := ag
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			p := a.probeAgent(&ag, 3*time.Second)
+			if !p.Online || !p.Authenticated || p.Stats == nil {
+				return
+			}
+			up := uint64(numberValue(p.Stats["total_upload"]))
+			down := uint64(numberValue(p.Stats["total_download"]))
+			rmu.Lock()
+			results = append(results, sample{id: ag.ID, up: up, down: down})
+			rmu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if len(results) == 0 {
+		return
+	}
+	a.mu.Lock()
+	if a.state.AgentDailyTraffic == nil {
+		a.state.AgentDailyTraffic = map[string]map[string]AgentTrafficDay{}
+	}
+	for _, res := range results {
+		if a.state.AgentDailyTraffic[res.id] == nil {
+			a.state.AgentDailyTraffic[res.id] = map[string]AgentTrafficDay{}
 		}
-		up := uint64(numberValue(p.Stats["total_upload"]))
-		down := uint64(numberValue(p.Stats["total_download"]))
-		a.mu.Lock()
-		if a.state.AgentDailyTraffic == nil {
-			a.state.AgentDailyTraffic = map[string]map[string]AgentTrafficDay{}
-		}
-		if a.state.AgentDailyTraffic[ag.ID] == nil {
-			a.state.AgentDailyTraffic[ag.ID] = map[string]AgentTrafficDay{}
-		}
-		days := a.state.AgentDailyTraffic[ag.ID]
+		days := a.state.AgentDailyTraffic[res.id]
 		day := days[today]
 		// Use the previous day's cumulative counters as the delta baseline
 		// when this is the first sample of the day.
@@ -586,22 +623,27 @@ func (a *App) collectAgentTraffic() {
 				prevUp, prevDown = last.TotalUploadBytes, last.TotalDownloadBytes
 			}
 		}
-		if up >= prevUp {
-			day.UploadBytes += up - prevUp
+		if res.up >= prevUp {
+			day.UploadBytes += res.up - prevUp
 		} else {
-			day.UploadBytes += up
+			day.UploadBytes += res.up
 		}
-		if down >= prevDown {
-			day.DownloadBytes += down - prevDown
+		if res.down >= prevDown {
+			day.DownloadBytes += res.down - prevDown
 		} else {
-			day.DownloadBytes += down
+			day.DownloadBytes += res.down
 		}
-		day.TotalUploadBytes = up
-		day.TotalDownloadBytes = down
+		day.TotalUploadBytes = res.up
+		day.TotalDownloadBytes = res.down
 		days[today] = day
-		_ = a.saveLocked()
-		a.mu.Unlock()
+		for d := range days {
+			if d < cutoff {
+				delete(days, d)
+			}
+		}
 	}
+	_ = a.saveLocked()
+	a.mu.Unlock()
 }
 
 func (a *App) startAgentTrafficLoop() {
@@ -722,26 +764,31 @@ func (a *App) handleAgentProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	var body io.Reader
 	if r.Method != "GET" && r.Method != "HEAD" {
-		raw, _ := io.ReadAll(io.LimitReader(r.Body, 64<<20))
-		body = bytes.NewReader(raw)
+		body = r.Body
 	}
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target, body)
 	if err != nil {
 		writeFail(w, 502, "无法连接 Agent: "+err.Error())
 		return
 	}
+	if r.ContentLength >= 0 {
+		req.ContentLength = r.ContentLength
+	}
 	req.Header.Set("Authorization", "Bearer "+copyAg.Token)
 	req.Header.Set("X-API-Token", copyAg.Token)
 	if ct := r.Header.Get("Content-Type"); ct != "" {
 		req.Header.Set("Content-Type", ct)
 	}
-	resp, err := (&http.Client{}).Do(req)
+	if rng := r.Header.Get("Range"); rng != "" {
+		req.Header.Set("Range", rng)
+	}
+	resp, err := sharedAgentClient.Do(req)
 	if err != nil {
 		writeFail(w, 502, "无法连接 Agent: "+err.Error())
 		return
 	}
 	defer resp.Body.Close()
-	for _, h := range []string{"Content-Type", "Content-Disposition", "Cache-Control"} {
+	for _, h := range []string{"Content-Type", "Content-Disposition", "Content-Length", "Cache-Control", "Accept-Ranges", "Content-Range"} {
 		if v := resp.Header.Get(h); v != "" {
 			w.Header().Set(h, v)
 		}

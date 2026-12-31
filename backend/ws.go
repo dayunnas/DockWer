@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 )
@@ -37,7 +39,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	token := r.URL.Query().Get("token")
+	token := tokenFromRequest(r)
 	if !a.isValidToken(token) {
 		http.Error(w, "Unauthorized", 401)
 		return
@@ -81,6 +83,89 @@ func wsShell(ws *wsConn, r *http.Request) []string {
 	return cmd
 }
 
+type utf8ChunkBuffer struct {
+	carry []byte
+}
+
+func (u *utf8ChunkBuffer) push(chunk []byte) string {
+	if len(chunk) == 0 {
+		return ""
+	}
+	var buf []byte
+	if len(u.carry) > 0 {
+		buf = append(make([]byte, 0, len(u.carry)+len(chunk)), u.carry...)
+		buf = append(buf, chunk...)
+		u.carry = nil
+	} else {
+		buf = chunk
+	}
+	cut := len(buf)
+	for back := 1; back <= utf8.UTFMax-1 && back <= len(buf); back++ {
+		b := buf[len(buf)-back]
+		if b < 0x80 {
+			break
+		}
+		if (b & 0xC0) != 0x80 {
+			if !utf8.FullRune(buf[len(buf)-back:]) {
+				cut = len(buf) - back
+			}
+			break
+		}
+	}
+	if cut < len(buf) {
+		u.carry = append([]byte(nil), buf[cut:]...)
+		buf = buf[:cut]
+	}
+	if len(buf) == 0 {
+		return ""
+	}
+	return strings.ToValidUTF8(string(buf), "\uFFFD")
+}
+
+func (u *utf8ChunkBuffer) flush() string {
+	if len(u.carry) == 0 {
+		return ""
+	}
+	s := strings.ToValidUTF8(string(u.carry), "\uFFFD")
+	u.carry = nil
+	return s
+}
+
+func streamReaderToWS(rc io.Reader, ws *wsConn) error {
+	buf := make([]byte, 8192)
+	var decoder utf8ChunkBuffer
+	for {
+		n, err := rc.Read(buf)
+		if n > 0 {
+			if text := decoder.push(buf[:n]); text != "" {
+				if e := ws.text(text); e != nil {
+					return e
+				}
+			}
+		}
+		if err != nil {
+			if rem := decoder.flush(); rem != "" {
+				if e := ws.text(rem); e != nil {
+					return e
+				}
+			}
+			return err
+		}
+	}
+}
+
+func parseWSResize(msg map[string]any) (int, int) {
+	h := int(numberValue(firstNonNil(msg["rows"], msg["height"], 24)))
+	w := int(numberValue(firstNonNil(msg["cols"], msg["width"], 80)))
+	if h <= 0 {
+		h = 24
+	}
+	if w <= 0 {
+		w = 80
+	}
+	return h, w
+}
+
 func (a *App) wsContainerExec(ws *wsConn, r *http.Request, rawID string) {
 	id, err := url.PathUnescape(rawID)
 	if err != nil {
@@ -112,20 +197,13 @@ func (a *App) wsContainerExec(ws *wsConn, r *http.Request, rawID string) {
 	defer conn.Close()
 	_ = a.docker.ExecResize(r.Context(), execID, 30, 120)
 	go func() {
-		buf := make([]byte, 8192)
-		for {
-			n, err := br.Read(buf)
-			if n > 0 {
-				if e := ws.text(string(buf[:n])); e != nil {
-					_ = conn.Close()
-					return
-				}
-			}
-			if err != nil {
-				_ = ws.text("\r\n[会话已结束]\r\n")
-				_ = ws.c.Close()
-				return
-			}
+		err := streamReaderToWS(br, ws)
+		if err != nil && err != io.EOF {
+			_ = conn.Close()
+		}
+		if err != nil {
+			_ = ws.text("\r\n[会话已结束]\r\n")
+			_ = ws.c.Close()
 		}
 	}()
 	for {
@@ -138,14 +216,7 @@ func (a *App) wsContainerExec(ws *wsConn, r *http.Request, rawID string) {
 		if strings.HasPrefix(strings.TrimSpace(text), "{") {
 			var msg map[string]any
 			if json.Unmarshal([]byte(text), &msg) == nil && stringValue(msg["type"]) == "resize" {
-				h := int(numberValue(firstNonNil(msg["rows"], msg["height"], 24)))
-				w := int(numberValue(firstNonNil(msg["cols"], msg["width"], 80)))
-				if h <= 0 {
-					h = 24
-				}
-				if w <= 0 {
-					w = 80
-				}
+				h, w := parseWSResize(msg)
 				_ = a.docker.ExecResize(r.Context(), execID, h, w)
 				continue
 			}
@@ -157,7 +228,13 @@ func (a *App) wsContainerExec(ws *wsConn, r *http.Request, rawID string) {
 	}
 }
 
-func (a *App) pipeCmdToWS(ws *wsConn, cmd *exec.Cmd, follow bool) {
+func (a *App) pipeDockerCmdToWS(ctx context.Context, ws *wsConn, args []string, dir string, follow bool) {
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "docker", args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = ws.text("\r\n[错误] " + err.Error() + "\r\n")
@@ -178,23 +255,14 @@ func (a *App) pipeCmdToWS(ws *wsConn, cmd *exec.Cmd, follow bool) {
 	var wg sync.WaitGroup
 	pipe := func(rc io.Reader) {
 		defer wg.Done()
-		buf := make([]byte, 8192)
-		for {
-			n, err := rc.Read(buf)
-			if n > 0 {
-				if e := ws.text(string(buf[:n])); e != nil {
-					return
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
+		_ = streamReaderToWS(rc, ws)
 	}
 	wg.Add(2)
 	go pipe(out)
 	go pipe(errp)
+	waitDone := make(chan struct{})
 	go func() {
+		defer close(waitDone)
 		wg.Wait()
 		_ = cmd.Wait()
 		_ = ws.text(`{"__dockwer_log":1,"type":"control","event":"eof"}`)
@@ -204,7 +272,8 @@ func (a *App) pipeCmdToWS(ws *wsConn, cmd *exec.Cmd, follow bool) {
 	}()
 	for {
 		if _, _, err := ws.c.ReadMessage(); err != nil {
-			_ = cmd.Process.Kill()
+			cancel()
+			<-waitDone
 			return
 		}
 	}
@@ -234,8 +303,7 @@ func (a *App) wsContainerLogs(ws *wsConn, r *http.Request, rawID string) {
 		args = append(args, "--follow")
 	}
 	args = append(args, id)
-	cmd := exec.Command("docker", args...)
-	a.pipeCmdToWS(ws, cmd, follow)
+	a.pipeDockerCmdToWS(r.Context(), ws, args, "", follow)
 }
 
 func (a *App) wsComposeLogs(ws *wsConn, r *http.Request, rawName string) {
@@ -261,12 +329,15 @@ func (a *App) wsComposeLogs(ws *wsConn, r *http.Request, rawName string) {
 	if follow {
 		args = append(args, "--follow")
 	}
-	if service := r.URL.Query().Get("service"); service != "" {
+	if service := strings.TrimSpace(r.URL.Query().Get("service")); service != "" {
+		if strings.HasPrefix(service, "-") {
+			_ = ws.text(`{"error":"无效的服务名称"}`)
+			_ = ws.c.Close()
+			return
+		}
 		args = append(args, service)
 	}
-	cmd := exec.Command("docker", args...)
-	cmd.Dir = p.Dir
-	a.pipeCmdToWS(ws, cmd, follow)
+	a.pipeDockerCmdToWS(r.Context(), ws, args, p.Dir, follow)
 }
 
 func (a *App) wsSSHTerminal(ws *wsConn, r *http.Request) {
@@ -294,19 +365,9 @@ func (a *App) wsSSHTerminal(ws *wsConn, r *http.Request) {
 	}
 	defer sess.Close()
 	go func() {
-		buf := make([]byte, 8192)
-		for {
-			n, err := sess.Read(buf)
-			if n > 0 {
-				if e := ws.text(string(buf[:n])); e != nil {
-					return
-				}
-			}
-			if err != nil {
-				_ = ws.text(`{"__dockwer_log":1,"type":"control","event":"eof"}`)
-				_ = ws.c.Close()
-				return
-			}
+		if err := streamReaderToWS(sess, ws); err != nil {
+			_ = ws.text(`{"__dockwer_log":1,"type":"control","event":"eof"}`)
+			_ = ws.c.Close()
 		}
 	}()
 	for {
@@ -318,7 +379,8 @@ func (a *App) wsSSHTerminal(ws *wsConn, r *http.Request) {
 		if strings.HasPrefix(strings.TrimSpace(text), "{") {
 			var msg map[string]any
 			if json.Unmarshal([]byte(text), &msg) == nil && stringValue(msg["type"]) == "resize" {
-				_ = sess.Resize(int(numberValue(msg["rows"])), int(numberValue(msg["cols"])))
+				h, w := parseWSResize(msg)
+				_ = sess.Resize(h, w)
 				continue
 			}
 		}

@@ -185,18 +185,29 @@ func (a *App) composeContainsSelf(p *ComposeProject) bool {
 	if p == nil {
 		return false
 	}
-	self := a.selfContainer
-	if self == "" {
-		self = "dockwer"
+	targets := a.selfIdentifiers()
+	hasDockwer := false
+	for _, t := range targets {
+		if t == "dockwer" {
+			hasDockwer = true
+			break
+		}
 	}
-	if p.Name == self || p.Name == "dockwer" {
-		return true
+	if !hasDockwer {
+		targets = append(targets, "dockwer")
+	}
+	for _, t := range targets {
+		if p.Name == t {
+			return true
+		}
 	}
 	if raw, err := os.ReadFile(p.File); err == nil {
 		text := string(raw)
-		re := regexp.MustCompile(`(?m)^\s*container_name\s*:\s*["']?` + regexp.QuoteMeta(self) + `["']?\s*$`)
-		if re.MatchString(text) {
-			return true
+		for _, t := range targets {
+			re := regexp.MustCompile(`(?m)^\s*container_name\s*:\s*["']?` + regexp.QuoteMeta(t) + `["']?\s*$`)
+			if re.MatchString(text) {
+				return true
+			}
 		}
 	}
 	return false
@@ -219,9 +230,10 @@ func parseComposeServices(content string) []string {
 func (a *App) composeCards(project string) []ContainerCard {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	slug := slugProjectName(project)
 	var out []ContainerCard
 	for _, c := range a.state.Containers {
-		if c.ComposeProject == project {
+		if c.ComposeProject == project || (slug != "" && c.ComposeProject == slug) {
 			out = append(out, c)
 		}
 	}
@@ -281,7 +293,10 @@ func (a *App) composeListItem(name, dir, file string) ComposeListItem {
 }
 
 func (a *App) composeList(ctx context.Context) ([]ComposeListItem, error) {
-	rawList, _ := a.docker.ListContainersRaw(ctx, true)
+	rawList, err := a.docker.ListContainersRaw(ctx, true)
+	if err != nil {
+		return nil, err
+	}
 	rawCount := map[string]int{}
 	rawRunning := map[string]bool{}
 	for _, r := range rawList {
@@ -310,8 +325,15 @@ func (a *App) composeList(ctx context.Context) ([]ComposeListItem, error) {
 			}
 			seen[ent.Name()] = true
 			item := a.composeListItem(ent.Name(), dir, file)
-			if rawCount[ent.Name()] > 0 {
-				if rawRunning[ent.Name()] {
+			slug := slugProjectName(ent.Name())
+			cnt := rawCount[ent.Name()]
+			running := rawRunning[ent.Name()]
+			if slug != ent.Name() {
+				cnt += rawCount[slug]
+				running = running || rawRunning[slug]
+			}
+			if cnt > 0 {
+				if running {
 					item.Status = "已启动"
 				} else {
 					item.Status = "已退出"
@@ -353,6 +375,9 @@ func (a *App) createComposeProject(body map[string]any) (map[string]any, error) 
 	name := strings.TrimSpace(stringValue(body["name"]))
 	if !composeNameRe.MatchString(name) {
 		return nil, &HTTPError{Status: 400, Message: "项目名称只能包含小写字母、数字、连字符和下划线，且以字母或数字开头结尾"}
+	}
+	if _, err := a.findComposeProject(name); err == nil {
+		return nil, &HTTPError{Status: 409, Message: "项目名称已存在"}
 	}
 	dir := filepath.Join(a.stackRoot, name)
 	if _, err := os.Stat(dir); err == nil {
@@ -409,9 +434,15 @@ func (a *App) updateComposeConfig(name string, body map[string]any) (map[string]
 		return nil, err
 	}
 	content := stringValue(body["content"])
-	var doc any
+	if strings.TrimSpace(content) == "" {
+		return nil, &HTTPError{Status: 400, Message: "Compose 配置不能为空"}
+	}
+	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(content), &doc); err != nil {
 		return nil, &HTTPError{Status: 400, Message: "YAML 格式错误: " + err.Error()}
+	}
+	if len(doc) == 0 {
+		return nil, &HTTPError{Status: 400, Message: "Compose 配置无效"}
 	}
 	old, _ := os.ReadFile(p.File)
 	newName := p.Name
@@ -419,7 +450,10 @@ func (a *App) updateComposeConfig(name string, body map[string]any) (map[string]
 		if !composeNameRe.MatchString(n) {
 			return nil, &HTTPError{Status: 400, Message: "项目名称格式不正确"}
 		}
-		newDir := filepath.Join(a.stackRoot, n)
+		if _, err := a.findComposeProject(n); err == nil {
+			return nil, &HTTPError{Status: 409, Message: "目标项目名称已存在"}
+		}
+		newDir := filepath.Join(filepath.Dir(p.Dir), n)
 		if _, err := os.Stat(newDir); err == nil {
 			return nil, &HTTPError{Status: 409, Message: "目标项目名称已存在"}
 		}
@@ -606,7 +640,7 @@ func (a *App) setComposeIcon(name string, body map[string]any) error {
 
 func slugProjectName(name string) string {
 	var b strings.Builder
-	for _, r := range name {
+	for _, r := range strings.ToLower(name) {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
 			b.WriteRune(r)
 		} else {
@@ -703,7 +737,18 @@ func (a *App) removeComposeProject(ctx context.Context, name string, deleteFolde
 	if a.composeContainsSelf(p) {
 		return &HTTPError{Status: 400, Message: "不能删除 DockWer 自身所在的 Compose 项目，请使用宿主机 docker compose 命令操作"}
 	}
-	_, _, _ = a.runCLI(ctx, "docker", "compose", "-p", slugProjectName(p.Name), "--project-directory", a.composeProjectDirArg(p), "-f", p.File, "down", "--remove-orphans")
+	slug := slugProjectName(p.Name)
+	code, out, _ := a.runCLI(ctx, "docker", "compose", "-p", slug, "--project-directory", a.composeProjectDirArg(p), "-f", p.File, "down", "--remove-orphans")
+	if code != 0 {
+		if rawList, lerr := a.docker.ListContainersRaw(ctx, true); lerr == nil {
+			for _, r := range rawList {
+				proj := r.Labels["com.docker.compose.project"]
+				if proj == p.Name || proj == slug {
+					return &HTTPError{Status: 500, Message: "停止并移除 Compose 容器失败，已保留项目目录: " + firstNonEmpty(strings.TrimSpace(out), "docker compose down failed")}
+				}
+			}
+		}
+	}
 	if deleteFolder {
 		if err := os.RemoveAll(p.Dir); err != nil {
 			return err

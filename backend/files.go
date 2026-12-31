@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -30,8 +31,10 @@ func (f *multipartFileHeader) save(dest string) error {
 	if err != nil {
 		return err
 	}
-	defer out.Close()
 	_, err = io.Copy(out, io.LimitReader(src, 1024<<20))
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
 	return err
 }
 
@@ -154,7 +157,7 @@ func (a *App) resolveFilePath(input string) string {
 func (a *App) fileManagerSettings() map[string]any {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	s := mapValue(a.state.Settings["file_manager_settings"])
+	s := cloneMap(mapValue(a.state.Settings["file_manager_settings"]))
 	if s == nil {
 		return map[string]any{"show_hidden_files": false, "default_dir": slashPath(a.fileRoot())}
 	}
@@ -184,11 +187,12 @@ func addPathToZip(zw *zip.Writer, full, base string) {
 	}
 	var walk func(dir, rel string)
 	walk = func(dir, rel string) {
-		entries, _ := os.ReadDir(dir)
-		if len(entries) == 0 {
-			_, _ = zw.Create(base + "/" + rel + ".keep")
-			return
+		prefix := base
+		if rel != "" {
+			prefix = base + "/" + rel
 		}
+		entries, _ := os.ReadDir(dir)
+		wrote := 0
 		for _, ent := range entries {
 			if strings.HasPrefix(ent.Name(), ".") {
 				continue
@@ -202,6 +206,7 @@ func addPathToZip(zw *zip.Writer, full, base string) {
 			if err != nil {
 				continue
 			}
+			wrote++
 			if st.IsDir() {
 				walk(child, childRel)
 			} else {
@@ -213,8 +218,24 @@ func addPathToZip(zw *zip.Writer, full, base string) {
 				}
 			}
 		}
+		if wrote == 0 {
+			_, _ = zw.Create(prefix + "/.keep")
+		}
 	}
 	walk(full, "")
+}
+
+func isSubpathOrSame(parent, child string) bool {
+	p := filepath.Clean(parent)
+	c := filepath.Clean(child)
+	if p == c {
+		return true
+	}
+	rel, err := filepath.Rel(p, c)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
 func copyPath(src, dst string) error {
@@ -235,8 +256,10 @@ func copyPath(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		defer out.Close()
 		_, err = io.Copy(out, in)
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
 		return err
 	}
 	if err := os.MkdirAll(dst, 0o755); err != nil {
@@ -275,8 +298,12 @@ func uniqueSiblingName(existing []string, desired string) string {
 
 func safeZipRel(rel string) string {
 	rel = strings.ReplaceAll(rel, "\\", "/")
-	rel = strings.TrimLeft(filepath.ToSlash(filepath.Clean("/"+rel)), "/")
-	if rel == "." || strings.HasPrefix(rel, "..") {
+	rel = strings.TrimLeft(rel, "/")
+	if rel == "" || (len(rel) >= 2 && rel[1] == ':' && ((rel[0] >= 'a' && rel[0] <= 'z') || (rel[0] >= 'A' && rel[0] <= 'Z'))) {
+		return ""
+	}
+	rel = path.Clean(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
 		return ""
 	}
 	return rel
@@ -372,11 +399,23 @@ func (a *App) registerFiles(mux *http.ServeMux) {
 			target = r.FormValue("path")
 		}
 		full := a.resolveFilePath(target)
+		baseName := filepath.Base(strings.ReplaceAll(fh.Filename, "\\", "/"))
 		if st, err := os.Stat(full); err == nil && st.IsDir() {
-			full = filepath.Join(full, filepath.Base(fh.Filename))
+			if baseName == "" || baseName == "." || baseName == ".." || baseName == "/" {
+				writeFail(w, 400, "无效的文件名")
+				return
+			}
+			full = filepath.Join(full, baseName)
 		} else if strings.HasSuffix(target, "/") || strings.HasSuffix(target, "\\") {
-			_ = os.MkdirAll(full, 0o755)
-			full = filepath.Join(full, filepath.Base(fh.Filename))
+			if baseName == "" || baseName == "." || baseName == ".." || baseName == "/" {
+				writeFail(w, 400, "无效的文件名")
+				return
+			}
+			if err := os.MkdirAll(full, 0o755); err != nil {
+				writeFail(w, 500, err.Error())
+				return
+			}
+			full = filepath.Join(full, baseName)
 		}
 		if err := saveUploadedFile(fh, full); err != nil {
 			writeFail(w, 500, err.Error())
@@ -396,19 +435,41 @@ func (a *App) registerFiles(mux *http.ServeMux) {
 			return
 		}
 		target := a.resolveFilePath(r.FormValue("target_path"))
-		folder := filepath.Base(r.FormValue("folder_name"))
-		if folder == "" || folder == "." || folder == "/" {
-			folder = strings.TrimSuffix(filepath.Base(fh.Filename), filepath.Ext(fh.Filename))
-		}
-		if folder == "" {
-			folder = "folder"
+		rawFolder := strings.TrimSpace(r.FormValue("folder_name"))
+		var folder string
+		if rawFolder != "" {
+			folder = filepath.Base(strings.ReplaceAll(rawFolder, "\\", "/"))
+			if folder == "" || folder == "." || folder == ".." || folder == "/" {
+				writeFail(w, 400, "无效的文件夹名称")
+				return
+			}
+		} else {
+			base := filepath.Base(strings.ReplaceAll(fh.Filename, "\\", "/"))
+			folder = strings.TrimSuffix(base, filepath.Ext(base))
+			if folder == "" || folder == "." || folder == ".." || folder == "/" {
+				folder = "folder"
+			}
 		}
 		dest := filepath.Join(target, folder)
-		_ = os.MkdirAll(dest, 0o755)
-		data, _ := fh.readAll()
+		if err := os.MkdirAll(dest, 0o755); err != nil {
+			writeFail(w, 500, err.Error())
+			return
+		}
+		data, err := fh.readAll()
+		if err != nil {
+			writeFail(w, 400, "读取上传文件失败: "+err.Error())
+			return
+		}
 		if len(data) < 4 || data[0] != 0x50 || data[1] != 0x4b {
-			p := filepath.Join(dest, filepath.Base(fh.Filename))
-			_ = os.WriteFile(p, data, 0o644)
+			fileBase := filepath.Base(strings.ReplaceAll(fh.Filename, "\\", "/"))
+			if fileBase == "" || fileBase == "." || fileBase == ".." || fileBase == "/" {
+				fileBase = "file"
+			}
+			p := filepath.Join(dest, fileBase)
+			if err := os.WriteFile(p, data, 0o644); err != nil {
+				writeFail(w, 500, err.Error())
+				return
+			}
 			writeOK(w, map[string]any{"path": slashPath(p), "size": len(data)}, "上传成功")
 			return
 		}
@@ -497,14 +558,12 @@ func (a *App) registerFiles(mux *http.ServeMux) {
 			http.ServeFile(w, r, full)
 			return
 		}
-		var buf bytes.Buffer
-		zw := zip.NewWriter(&buf)
-		addPathToZip(zw, full, base)
-		_ = zw.Close()
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(base)+".zip")
 		w.WriteHeader(200)
-		_, _ = w.Write(buf.Bytes())
+		zw := zip.NewWriter(w)
+		addPathToZip(zw, full, base)
+		_ = zw.Close()
 	})
 	mux.HandleFunc("POST /api/v1/finder/download-batch", func(w http.ResponseWriter, r *http.Request) {
 		b := readBodyMap(r)
@@ -513,8 +572,10 @@ func (a *App) registerFiles(mux *http.ServeMux) {
 			writeFail(w, 400, "请选择要下载的文件")
 			return
 		}
-		var buf bytes.Buffer
-		zw := zip.NewWriter(&buf)
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="dockwer_files_%d.zip"`, os.Getpid()))
+		w.WriteHeader(200)
+		zw := zip.NewWriter(w)
 		used := map[string]bool{}
 		for _, p := range paths {
 			full := a.resolveFilePath(p)
@@ -529,10 +590,6 @@ func (a *App) registerFiles(mux *http.ServeMux) {
 			addPathToZip(zw, full, base)
 		}
 		_ = zw.Close()
-		w.Header().Set("Content-Type", "application/zip")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="dockwer_files_%d.zip"`, os.Getpid()))
-		w.WriteHeader(200)
-		_, _ = w.Write(buf.Bytes())
 	})
 	mux.HandleFunc("GET /api/v1/finder/rename", func(w http.ResponseWriter, r *http.Request) {
 		full := a.resolveFilePath(r.URL.Query().Get("path"))
@@ -575,31 +632,52 @@ func (a *App) registerFiles(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/finder/paste", func(w http.ResponseWriter, r *http.Request) {
 		b := readBodyMap(r)
 		src := a.resolveFilePath(stringValue(b["source_path"]))
-		target := a.resolveFilePath(stringValue(b["target_path"]))
+		rawTarget := stringValue(b["target_path"])
+		target := a.resolveFilePath(rawTarget)
 		op := strings.ToLower(firstNonEmpty(stringValue(b["operation"]), "copy"))
-		if _, err := os.Stat(src); err != nil {
+		stSrc, err := os.Stat(src)
+		if err != nil {
 			writeFail(w, 404, "源路径不存在")
 			return
 		}
+		isDirTarget := false
 		if st, err := os.Stat(target); err == nil && st.IsDir() {
+			isDirTarget = true
+		} else if strings.HasSuffix(rawTarget, "/") || strings.HasSuffix(rawTarget, "\\") {
+			isDirTarget = true
+		}
+		destDir := filepath.Dir(target)
+		if isDirTarget {
+			destDir = target
 			target = filepath.Join(target, filepath.Base(src))
-		} else if strings.HasSuffix(stringValue(b["target_path"]), "/") || strings.HasSuffix(stringValue(b["target_path"]), "\\") {
-			_ = os.MkdirAll(target, 0o755)
-			target = filepath.Join(target, filepath.Base(src))
+		}
+		if stSrc.IsDir() {
+			realSrc, err1 := filepath.EvalSymlinks(src)
+			realDir, err2 := filepath.EvalSymlinks(destDir)
+			if (err1 == nil && err2 == nil && isSubpathOrSame(realSrc, realDir)) || isSubpathOrSame(src, destDir) {
+				writeFail(w, 400, "不能将文件夹粘贴到自身或其子目录中")
+				return
+			}
 		}
 		if target == src {
 			if op == "cut" || op == "move" {
 				writeFail(w, 400, "源路径和目标路径相同")
 				return
 			}
+		}
+		if _, err := os.Stat(target); err == nil {
+			if op == "cut" || op == "move" {
+				writeFail(w, 409, "目标路径已存在")
+				return
+			}
 			entries, _ := os.ReadDir(filepath.Dir(target))
-			names := []string{}
+			names := make([]string, 0, len(entries))
 			for _, e := range entries {
 				names = append(names, e.Name())
 			}
-			target = filepath.Join(filepath.Dir(target), uniqueSiblingName(names, filepath.Base(src)))
+			target = filepath.Join(filepath.Dir(target), uniqueSiblingName(names, filepath.Base(target)))
 		}
-		_ = os.MkdirAll(filepath.Dir(target), 0o755)
+		_ = os.MkdirAll(destDir, 0o755)
 		if op == "cut" || op == "move" {
 			if err := os.Rename(src, target); err != nil {
 				if err := copyPath(src, target); err != nil {

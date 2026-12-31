@@ -168,6 +168,13 @@ func (a *App) ImportDockter(dir string) error {
 					cardID := scalarString(id)
 					cardType := scalarString(typ)
 					cardTitle := firstNonEmpty(scalarString(title), scalarString(subtitle), cardID)
+					cardName := cardTitle
+					if metaStr := strings.TrimSpace(scalarString(meta)); metaStr != "" {
+						var metaObj map[string]any
+						if json.Unmarshal([]byte(metaStr), &metaObj) == nil && metaObj != nil {
+							cardName = firstNonEmpty(stringValue(metaObj["name"]), stringValue(metaObj["container_name"]), cardName)
+						}
+					}
 					var gid *int
 					if n := scalarInt(groupID); n > 0 {
 						x := n
@@ -204,7 +211,7 @@ func (a *App) ImportDockter(dir string) error {
 							iu = &s
 						}
 						containers = append(containers, ContainerCard{
-							ID: cardID, Title: cardTitle, AccessURL: au, InternalURL: iu,
+							ID: cardID, Name: cardName, Title: cardTitle, AccessURL: au, InternalURL: iu,
 							IconURL: iconURL, GroupID: gid, Priority: scalarInt(priority),
 							ShowOnHomepage: scalarBool(showHome), OpenInNewTab: scalarBool(openNew),
 							CardType: "container_card",
@@ -212,6 +219,8 @@ func (a *App) ImportDockter(dir string) error {
 					}
 				}
 				_ = rows.Close()
+			} else {
+				a.log("WARN", "DockTer dashboard_cards 读取失败: "+err.Error())
 			}
 		}
 		if sqliteTableExists(db, "agents") {
@@ -318,5 +327,6 @@ func (a *App) ImportDockter(dir string) error {
 	if stringValue(a.state.Settings["theme"]) == "dark" {
 		a.state.Settings["theme"] = "light"
 	}
+	a.normalizeState(a.state)
 	return a.saveLocked()
 }

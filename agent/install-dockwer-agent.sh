@@ -58,12 +58,22 @@ if ! command -v docker >/dev/null 2>&1; then
   echo "提示：未检测到 docker 命令，Agent 将启动，但在安装 Docker 之前无法管理容器。" >&2
 fi
 
-read -r -p "API 端口 [19029]: " INPUT_PORT || true
-PORT="${INPUT_PORT:-19029}"
-read -r -p "Compose 项目根目录 [/mnt/compose]: " INPUT_STACK || true
-STACK_DIR="${INPUT_STACK:-/mnt/compose}"
-read -r -p "API Token（留空自动生成）: " INPUT_TOKEN || true
-TOKEN="${INPUT_TOKEN:-$(openssl rand -hex 24 2>/dev/null || date +%s%N | sha256sum | cut -c1-48)}"
+prompt_with_default() {
+  local var_name="$1" prompt="$2" default_val="$3"
+  local val="${!var_name:-}"
+  if [ -z "$val" ] && [ -r /dev/tty ]; then
+    read -r -p "$prompt" val </dev/tty || true
+  fi
+  printf -v "$var_name" '%s' "${val:-$default_val}"
+}
+
+PORT="${DOCKWER_API_PORT:-}"
+prompt_with_default PORT "API 端口 [19029]: " "19029"
+STACK_DIR="${DOCKWER_STACK_DIR:-}"
+prompt_with_default STACK_DIR "Compose 项目根目录 [/mnt/compose]: " "/mnt/compose"
+TOKEN="${DOCKWER_API_TOKEN:-}"
+DEFAULT_TOKEN="$(openssl rand -hex 24 2>/dev/null || date +%s%N | sha256sum | cut -c1-48)"
+prompt_with_default TOKEN "API Token（留空自动生成）: " "$DEFAULT_TOKEN"
 
 mkdir -p "$INSTALL_DIR"
 curl -fsSL "$BASE_URL/dockwer-agent.mjs" -o "$INSTALL_DIR/dockwer-agent.mjs"

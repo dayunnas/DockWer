@@ -5,13 +5,16 @@ package main
 import (
 	"os"
 	"os/exec"
+	"sync"
 
 	"github.com/creack/pty"
 )
 
 type shellSession struct {
-	file *os.File
-	cmd  *exec.Cmd
+	file      *os.File
+	cmd       *exec.Cmd
+	waitDone  chan struct{}
+	closeOnce sync.Once
 }
 
 func startShellSession(args []string, dir string) (*shellSession, error) {
@@ -25,7 +28,12 @@ func startShellSession(args []string, dir string) (*shellSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &shellSession{file: f, cmd: cmd}, nil
+	waitDone := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(waitDone)
+	}()
+	return &shellSession{file: f, cmd: cmd, waitDone: waitDone}, nil
 }
 
 func (s *shellSession) Read(p []byte) (int, error)  { return s.file.Read(p) }
@@ -39,10 +47,17 @@ func (s *shellSession) Resize(rows, cols int) error {
 }
 
 func (s *shellSession) Close() {
-	if s.file != nil {
-		_ = s.file.Close()
-	}
-	if s.cmd != nil && s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
-	}
+	s.closeOnce.Do(func() {
+		if s.file != nil {
+			_ = s.file.Close()
+		}
+		if s.cmd != nil && s.cmd.Process != nil && s.waitDone != nil {
+			select {
+			case <-s.waitDone:
+			default:
+				_ = s.cmd.Process.Kill()
+			}
+			<-s.waitDone
+		}
+	})
 }

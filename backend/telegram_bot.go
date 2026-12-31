@@ -170,13 +170,21 @@ func (a *App) startTelegramBotLoop() {
 				if !telegramAllowed(userID, fromID) {
 					continue
 				}
-				reply := a.handleTelegramCommand(upd.Message.Text, upd.Message.From.ID, upd.Message.Chat.ID)
-				if reply != "" {
-					chat := strconv.FormatInt(upd.Message.Chat.ID, 10)
-					rctx, rcancel := context.WithTimeout(context.Background(), 20*time.Second)
-					_ = a.sendTelegram(rctx, token, chat, reply)
-					rcancel()
-				}
+				msgText := upd.Message.Text
+				msgFromID := upd.Message.From.ID
+				msgChatID := upd.Message.Chat.ID
+				msgToken := token
+				go func() {
+					reply := a.handleTelegramCommand(msgText, msgFromID, msgChatID)
+					if reply != "" {
+						chat := strconv.FormatInt(msgChatID, 10)
+						rctx, rcancel := context.WithTimeout(context.Background(), 25*time.Second)
+						defer rcancel()
+						if err := a.sendTelegram(rctx, msgToken, chat, reply); err != nil {
+							a.log("WARN", "Telegram 回复发送失败: "+err.Error())
+						}
+					}
+				}()
 			}
 		}
 	}()
@@ -356,7 +364,7 @@ func (a *App) handleTelegramCommand(text string, fromID, chatID int64) string {
 		}
 		var targets []string
 		for _, n := range names {
-			if n != a.selfContainer {
+			if !a.isSelfContainer(ctx, n) {
 				targets = append(targets, n)
 			}
 		}
@@ -420,7 +428,7 @@ func (a *App) telegramLogs(ctx context.Context, name string, lines int) string {
 		return "容器 " + name + " 暂无日志。"
 	}
 	label := "容器 " + name + " 最近日志"
-	if name == a.selfContainer {
+	if a.isSelfContainer(ctx, name) {
 		label = "DockWer 最近日志"
 	}
 	out = trimTailRunes(out, 3600)
@@ -500,7 +508,7 @@ func (a *App) formatTelegramUpdateList(names []string) string {
 	b.WriteString(fmt.Sprintf("🔍 检查完成，发现 %d 个容器有更新：\n", len(names)))
 	for _, n := range names {
 		b.WriteString("• " + n)
-		if n == a.selfContainer {
+		if a.isSelfContainerIdentity(n, "", "") {
 			b.WriteString("（DockWer 自身，请在 Compose 页面更新）")
 		}
 		b.WriteString("\n")
@@ -534,7 +542,7 @@ func (a *App) telegramBulkUpdate(names []string) {
 
 func (a *App) telegramSubmitUpdate(ctx context.Context, name string) string {
 	name = a.resolveContainerAlias(name)
-	if name == a.selfContainer {
+	if a.isSelfContainer(ctx, name) {
 		return "DockWer 自身更新请在飞牛 Compose 页面或终端中操作，避免更新中途失去连接。"
 	}
 	task, err := a.startContainerUpdateTask(ctx, name, map[string]any{"pull_image": true, "remove_old": true})
@@ -546,19 +554,22 @@ func (a *App) telegramSubmitUpdate(ctx context.Context, name string) string {
 
 func (a *App) telegramContainerAction(ctx context.Context, action, name string) string {
 	name = a.resolveContainerAlias(name)
-	if name == a.selfContainer && action == "stop" {
-		return "不能通过 Telegram 停止 DockWer 自身。"
-	}
-	if name == a.selfContainer && action == "restart" {
-		go func() {
-			time.Sleep(2 * time.Second)
-			rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer rcancel()
-			if err := a.docker.ContainerAction(rctx, a.selfContainer, "restart"); err != nil {
-				a.notifyTelegram("❌ 重启 DockWer 失败: " + err.Error())
-			}
-		}()
-		return "🔄 正在重启 DockWer，几秒后会自动恢复。"
+	if a.isSelfContainer(ctx, name) {
+		if action == "stop" || action == "kill" || action == "pause" {
+			return "不能通过 Telegram 停止、暂停或终止 DockWer 自身。"
+		}
+		if action == "restart" {
+			target := firstNonEmpty(name, a.selfContainer)
+			go func() {
+				time.Sleep(2 * time.Second)
+				rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer rcancel()
+				if err := a.docker.ContainerAction(rctx, target, "restart"); err != nil {
+					a.notifyTelegram("❌ 重启 DockWer 失败: " + err.Error())
+				}
+			}()
+			return "🔄 正在重启 DockWer，几秒后会自动恢复。"
+		}
 	}
 	if err := a.docker.ContainerAction(ctx, name, action); err != nil {
 		return fmt.Sprintf("容器 %s %s 失败: %s", name, action, err.Error())

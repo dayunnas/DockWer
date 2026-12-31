@@ -13,8 +13,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
+
+var selfUpdateMu sync.Mutex
 
 func selfUpdateAssetURL() string {
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv("DOCKWER_RELEASE_BASE_URL")), "/")
@@ -162,17 +165,25 @@ func copyTree(src, dst string) error {
 // data directory and environment file. Directories are swapped through a
 // sibling temporary path so the update is atomic on the same filesystem.
 func applyStagedUpdate(rootDir, stageDir string) error {
-	if _, err := os.Stat(filepath.Join(stageDir, "dockwer-go")); err != nil {
+	binSrc := filepath.Join(stageDir, "dockwer-go")
+	if st, err := os.Stat(binSrc); err != nil || st.IsDir() || st.Size() == 0 {
 		return errors.New("更新包缺少 dockwer-go")
 	}
 	ts := fmt.Sprintf("%d", time.Now().UnixNano())
-	newBin := filepath.Join(rootDir, "dockwer-go.new-"+ts)
-	if err := copyFile(filepath.Join(stageDir, "dockwer-go"), newBin, 0o755); err != nil {
-		return err
+	type swappedDir struct {
+		dst    string
+		backup string
+		hadOld bool
 	}
-	if err := os.Rename(newBin, filepath.Join(rootDir, "dockwer-go")); err != nil {
-		_ = os.Remove(newBin)
-		return err
+	var swapped []swappedDir
+	rollback := func() {
+		for i := len(swapped) - 1; i >= 0; i-- {
+			s := swapped[i]
+			_ = os.RemoveAll(s.dst)
+			if s.hadOld {
+				_ = os.Rename(s.backup, s.dst)
+			}
+		}
 	}
 	for _, name := range []string{"public", "site", "brand", "agent"} {
 		src := filepath.Join(stageDir, name)
@@ -183,12 +194,15 @@ func applyStagedUpdate(rootDir, stageDir string) error {
 		tmpNew := filepath.Join(rootDir, "."+name+".new-"+ts)
 		backup := filepath.Join(rootDir, "."+name+".old-"+ts)
 		if err := copyTree(src, tmpNew); err != nil {
+			_ = os.RemoveAll(tmpNew)
+			rollback()
 			return err
 		}
 		hadOld := false
 		if _, err := os.Stat(dst); err == nil {
 			if err := os.Rename(dst, backup); err != nil {
 				_ = os.RemoveAll(tmpNew)
+				rollback()
 				return err
 			}
 			hadOld = true
@@ -198,10 +212,24 @@ func applyStagedUpdate(rootDir, stageDir string) error {
 				_ = os.Rename(backup, dst)
 			}
 			_ = os.RemoveAll(tmpNew)
+			rollback()
 			return err
 		}
-		if hadOld {
-			_ = os.RemoveAll(backup)
+		swapped = append(swapped, swappedDir{dst: dst, backup: backup, hadOld: hadOld})
+	}
+	newBin := filepath.Join(rootDir, "dockwer-go.new-"+ts)
+	if err := copyFile(binSrc, newBin, 0o755); err != nil {
+		rollback()
+		return err
+	}
+	if err := os.Rename(newBin, filepath.Join(rootDir, "dockwer-go")); err != nil {
+		_ = os.Remove(newBin)
+		rollback()
+		return err
+	}
+	for _, s := range swapped {
+		if s.hadOld {
+			_ = os.RemoveAll(s.backup)
 		}
 	}
 	return nil
@@ -228,9 +256,22 @@ func scheduleServiceRestart(service string) error {
 }
 
 func (a *App) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
+	if !selfUpdateMu.TryLock() {
+		writeFail(w, 409, "节点正在更新中，请稍后再试")
+		return
+	}
+	defer selfUpdateMu.Unlock()
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		writeFail(w, 400, "容器部署模式不支持在线自更新，请通过 Docker 镜像或宿主机 Compose 更新")
+		return
+	}
 	rootDir := strings.TrimSpace(a.rootDir)
 	if rootDir == "" {
 		writeFail(w, 400, "无法确定节点安装目录")
+		return
+	}
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		writeFail(w, 500, "未找到 systemctl，无法执行节点服务重启")
 		return
 	}
 	service := strings.TrimSpace(os.Getenv("DOCKWER_UPDATE_SERVICE"))
